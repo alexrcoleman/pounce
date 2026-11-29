@@ -16,7 +16,6 @@ export type PounceChampionRound = {
   seats: BoardState["players"];
   reviewer: PounceRoomReviewer;
   memory: number[][];
-  handVersions: number[];
   attempts: number;
   startedAt: number;
   clockScale: number;
@@ -38,32 +37,24 @@ export function preparePounceChampionRound(room: RoomState, now: number, enabled
       round.seats.some((player, index) => player !== board.players[index])) {
     round = {
       board, seats: board.players.slice(), reviewer: createPounceChampionReviewer(),
-      memory: [], handVersions: [], attempts: 0, startedAt: now, clockScale,
+      memory: [], attempts: 0, startedAt: now, clockScale,
     };
     rounds.set(room, round);
   }
   round.reviewer.reviewClock?.(getPolicyTime(round, now));
-  observePounceChampionHands(round, room, now);
   return round;
 }
 
-export function observePounceChampionHands(round: PounceChampionRound, room: RoomState, now: number) {
-  const changedSeats = room.board.players.flatMap((_, seat) =>
-    (round.handVersions[seat] ?? 0) === (room.handUpdateVersions[seat] ?? 0) ? [] : [seat]
-  );
-  if (changedSeats.length === 0) return;
-  round.handVersions = room.handUpdateVersions.slice();
+export function observePounceChampionHand(
+  round: PounceChampionRound, room: RoomState, hands: readonly CursorState[], seat: number, visibleAt: number
+): void {
+  if (!room.board.players[seat] || room.board.players[seat].isSpectating) return;
   round.reviewer.reviewCursorUpdates?.({
-    time: getPolicyTime(round, now),
+    time: getPolicyTime(round, visibleAt),
     board: createPouncePublicBoard(room.aiBoard),
-    hands: getActiveHands(round.board, room.hands),
-    changedSeats,
+    hands: getActiveHands(round.board, hands),
+    changedSeats: [seat],
   });
-}
-
-export function observePounceHumanHand(room: RoomState, now: number) {
-  const round = rounds.get(room);
-  if (round?.board === room.board) observePounceChampionHands(round, room, now);
 }
 
 export function rotatePounceChampionDeck(room: RoomState) {
