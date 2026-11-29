@@ -29,6 +29,10 @@ Pounce lanes and tableau plays that can free a Pounce landing spot. The room
 keeps the usual drag speed and shortens the pause after an action to offset some
 of the scan time. The game checks each play against the actual board.
 
+Hosts can enable **Show AI scan rays** in the same settings to see where a bot
+is looking during a paid scan. The display shows target piles without revealing
+the bot's remembered cards.
+
 Run `node -r ts-node/register/transpile-only scripts/trainCenterScanPolicy.ts`
 to refit the vision policy on timed rollouts with the current card-playing AI.
 

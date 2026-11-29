@@ -3,6 +3,13 @@ import { cardEquals, peek } from "./CardUtils";
 import { isCardCursorLocation, type BoardState, type CardState, type CursorState } from "./GameUtils";
 import type { Move } from "./MoveHandler";
 
+export type AICenterScan = {
+  playerIndex: number;
+  kind: CenterScanOption["kind"];
+  piles: readonly number[];
+  remainingMs: number;
+};
+
 // A sparse pile records occupancy without inventing a card identity or a legal Ace slot.
 const unreadPile = new Array<CardState>(1);
 
@@ -11,7 +18,7 @@ export class AICenterAttention {
   private ages: number[];
   private heardLengths: number[];
   private opponentPlays: number[];
-  private scanning: readonly number[] = [];
+  private scanning?: Readonly<Pick<CenterScanOption, "kind" | "piles"> & { endsAt?: number }>;
   private focusedPile: number | undefined;
 
   constructor(board: Pick<BoardState, "piles">) {
@@ -27,7 +34,7 @@ export class AICenterAttention {
     copy.ages = this.ages.slice();
     copy.heardLengths = this.heardLengths.slice();
     copy.opponentPlays = this.opponentPlays.slice();
-    copy.scanning = this.scanning.slice();
+    copy.scanning = this.scanning;
     copy.focusedPile = this.focusedPile;
     return copy;
   }
@@ -38,8 +45,8 @@ export class AICenterAttention {
     hands: readonly CursorState[],
     seat: number
   ) {
-    const scanned = new Set(this.scanning);
-    this.scanning = [];
+    const scanned = new Set(this.scanning?.piles);
+    this.scanning = undefined;
     const focusedPiles = new Set(Array.from(scanned));
     if (this.focusedPile != null) focusedPiles.add(this.focusedPile);
     for (let index = 0; index < this.piles.length; index++) {
@@ -112,8 +119,19 @@ export class AICenterAttention {
     return options;
   }
 
-  beginScan(option: CenterScanOption): void {
-    this.scanning = option.piles.slice();
+  beginScan(option: CenterScanOption, endsAt?: number): void {
+    this.scanning = { kind: option.kind, piles: option.piles.slice(), endsAt };
+  }
+
+  getActiveScan(playerIndex: number, now: number): AICenterScan | undefined {
+    const scan = this.scanning;
+    if (!scan || scan.endsAt == null || scan.endsAt <= now) return;
+    return {
+      playerIndex,
+      kind: scan.kind,
+      piles: scan.piles.slice(),
+      remainingMs: scan.endsAt - now,
+    };
   }
 
   rememberDecision(move: Move | undefined): void {

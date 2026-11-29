@@ -30,6 +30,7 @@ import {
   dealRemainingRoomPlayers,
   dealRoomHands,
   getRoomHandDelta,
+  getRoomAICenterScans,
   getRoomHandUpdateVersion,
   getRoomHands,
   getRoomStuckPlayerIndices,
@@ -110,6 +111,7 @@ export default function useLocalGame(name: string | null, peer?: LanPeer) {
     roomRef.current = room;
     let isClosed = false;
     let hasJoined = false;
+    let scanRaysEnabled = false;
     let simulatedNow = Date.now();
     const centerCursorResetTimeouts = new Set<number>();
     let simulationFlushTimeout: number | null = null;
@@ -118,6 +120,9 @@ export default function useLocalGame(name: string | null, peer?: LanPeer) {
     let pendingSimulationUpdateTime = simulatedNow;
     let pendingSimulationRoomToast: RoomToast | null = null;
 
+    const emitAIScanRays = (time = Date.now()) => {
+      if (scanRaysEnabled) state.updateAICenterScans(getRoomAICenterScans(room, time));
+    };
     const emitUpdate = (time = Date.now()) => {
       const hadBoard = state.board != null;
       const wasRoundActive = state.board?.isActive === true;
@@ -130,6 +135,7 @@ export default function useLocalGame(name: string | null, peer?: LanPeer) {
         roundAnalysis: deepClone(room.lastRoundAnalysis),
       };
       state.onUpdate(update);
+      emitAIScanRays(time);
       send({ kind: "board", update });
       if (!peer && hadBoard && !wasRoundActive && room.board.isActive) {
         logStatsigEvent(
@@ -556,6 +562,12 @@ export default function useLocalGame(name: string | null, peer?: LanPeer) {
             markRoomUpdated();
             emitUpdate();
           }
+        } else if (event === "set_ai_scan_rays") {
+          if (socketId !== LOCAL_SOCKET_ID) return;
+          const option = args[0] as { enabled?: unknown } | undefined;
+          scanRaysEnabled = option?.enabled === true;
+          if (scanRaysEnabled) emitAIScanRays();
+          else state.updateAICenterScans([]);
         } else if (event === "set_fair_hand_rotation") {
           const setFairHandRotationArgs = args[0] as { enabled: boolean };
           if (
@@ -665,6 +677,7 @@ export default function useLocalGame(name: string | null, peer?: LanPeer) {
         actions,
         roomToast,
         roundAnalysisSnapshots,
+        aiCenterScansChanged,
       } = tickRoom(room, tickTiming.now);
       if (room.settings.simulationMode) {
         queueSimulationTickUpdate(tickTiming.now, {
@@ -687,6 +700,7 @@ export default function useLocalGame(name: string | null, peer?: LanPeer) {
       } else if (actions.length > 0) {
         emitRoomActions(actions);
       }
+      if (aiCenterScansChanged && !hasUpdate) emitAIScanRays(tickTiming.now);
       if (hasHandUpdate && hasUpdate) {
         emitHands();
       } else if (handUpdatePlayerIndices.length > 0) {

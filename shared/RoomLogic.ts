@@ -26,7 +26,7 @@ import {
   normalizeAILevel,
 } from "./AIDifficulty";
 import { getAICursorHands, queueAICursorUpdate, resetAICursorVisibility } from "./AICursorVisibility";
-import { AICenterAttention } from "./AICenterAttention";
+import { AICenterAttention, type AICenterScan } from "./AICenterAttention";
 import { chooseCenterScan } from "./CenterScanPolicy";
 import {
   getAIPlayerResolvedMode,
@@ -85,6 +85,7 @@ import { simulateBalancedDealScores } from "./DealSimulation";
 export type RoomTickResult = {
   hasUpdate: boolean;
   hasHandUpdate: boolean;
+  aiCenterScansChanged?: boolean;
   handUpdatePlayerIndices: number[];
   actions: PendingRoomAction[];
   roomToast?: RoomToast | null;
@@ -120,6 +121,7 @@ export function tickRoom(room: RoomState, now = Date.now()): RoomTickResult {
   const aiCooldowns = room.aiCooldowns;
   let hasUpdate = false;
   let hasHandUpdate = false;
+  let aiCenterScansChanged = false;
   const actions: PendingRoomAction[] = [];
   let roomToast: RoomToast | null = null;
   let roundAnalysisSnapshots: RoundSnapshot[] | null = null;
@@ -140,6 +142,7 @@ export function tickRoom(room: RoomState, now = Date.now()): RoomTickResult {
   if (!board.isActive || board.isPaused || isRoundStartPending(board, now)) {
     // no-op
   } else if (isGameOver(board)) {
+    aiCenterScansChanged = centerAttentionByRoom.has(room);
     roundAnalysisSnapshots = takeRoundAnalysisSnapshots(room, now);
     scoreBoard(board);
     clearRoomStuckPlayers(room);
@@ -179,12 +182,14 @@ export function tickRoom(room: RoomState, now = Date.now()): RoomTickResult {
         const hands = usesDelayedAIVisibility
           ? board.players.map((_, seat) => seat === index ? hand : aiHands[seat] ?? {}) : aiHands;
         const observation = attention?.observe(room.aiBoard, player, hands, index);
+        if (observation?.finishedScan) aiCenterScansChanged = true;
         if (attention && observation && !observation.finishedScan) {
           const options = attention.getScanOptions(observation.board, observation.focusedPiles);
           const scan = options.length > 0 && chooseCenterScan({ ...observation, seat: index, options });
           if (scan) {
-            attention.beginScan(scan);
             aiCooldowns[index] = now + scan.cost / room.aiSpeed / room.timescale;
+            attention.beginScan(scan, aiCooldowns[index]);
+            aiCenterScansChanged = true;
             continue;
           }
         }
@@ -337,6 +342,7 @@ export function tickRoom(room: RoomState, now = Date.now()): RoomTickResult {
   return {
     hasUpdate,
     hasHandUpdate,
+    aiCenterScansChanged: aiCenterScansChanged || undefined,
     handUpdatePlayerIndices: getChangedRoomHandPlayerIndices(
       room,
       handUpdateVersionsBefore
@@ -472,6 +478,23 @@ function getRoomCenterAttention(room: RoomState, seat: number): AICenterAttentio
     centerAttentionByRoom.set(room, memory);
   }
   return memory.seats[seat] ?? (memory.seats[seat] = new AICenterAttention(room.aiBoard));
+}
+
+export function getRoomAICenterScans(room: RoomState, now = Date.now()): AICenterScan[] {
+  const { board, settings } = room;
+  const memory = centerAttentionByRoom.get(room);
+  if (memory?.board !== board || !settings.aiBoardAttention || settings.simulationMode ||
+      !board.isActive || board.isPaused || board.roundStartsAt != null || isGameOver(board)) return [];
+
+  const scans: AICenterScan[] = [];
+  memory.seats.forEach((attention, seat) => {
+    const player = board.players[seat];
+    if (!player || player.socketId != null || player.isSpectating ||
+        getAIPlayerResolvedMode(board, seat, settings.aiMode) !== "trained") return;
+    const scan = attention.getActiveScan(seat, now);
+    if (scan) scans.push(scan);
+  });
+  return scans;
 }
 
 export function cloneRoomAICenterAttention(source: RoomState, fork: RoomState, seat: number): AICenterAttention | undefined {

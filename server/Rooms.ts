@@ -3,6 +3,7 @@ import { createRoomState, RoomState } from "../shared/RoomState";
 import {
   completeRoundAnalysis,
   getNextRoomSimulationTickTime,
+  getRoomAICenterScans,
   getRoomHandDelta,
   getRoomHands,
   getRoomStuckPlayerIndices,
@@ -21,6 +22,7 @@ import type {
 
 export type ServerRoomState = RoomState & {
   io: Server;
+  aiScanSubscription?: { socketId: string; hasRays: boolean };
   tickTimeout: ReturnType<typeof setTimeout> | null;
   simulatedNow: number;
   simulationFlushTimeout: ReturnType<typeof setTimeout> | null;
@@ -90,6 +92,9 @@ function runRoomTick(roomId: string): void {
     queueServerSimulationTickResult(roomId, result);
   } else {
     broadcastServerRoomTickResult(roomId, result);
+  }
+  if (result.aiCenterScansChanged) {
+    syncRoomAIScanRays(room, true, tickTiming.now);
   }
 
   scheduleNextRoomTick(roomId, tickTiming.delayMs);
@@ -241,6 +246,40 @@ export function broadcastUpdate(roomId: string) {
   const room = rooms[roomId];
   room.io.to(roomId).emit("update", createRoomUpdate(roomId));
   scheduleAIReactionBoard(room);
+  // Settings and phase changes can cancel rays outside the normal room tick.
+  syncRoomAIScanRays(room);
+}
+
+export function getRoomHostSocketId(board: RoomState["board"]): string | null {
+  return board.players.find((player) => !player.disconnected && player.socketId != null)?.socketId ?? null;
+}
+
+export function setRoomAIScanSubscription(roomId: string, socketId: string, enabled: boolean): void {
+  const room = getRoom(roomId);
+  if (!room) return;
+  if (!enabled) {
+    if (room.aiScanSubscription?.socketId === socketId) room.aiScanSubscription = undefined;
+    return;
+  }
+  if (getRoomHostSocketId(room.board) !== socketId) return;
+
+  const rays = getRoomAICenterScans(room);
+  room.aiScanSubscription = { socketId, hasRays: rays.length > 0 };
+  room.io.to(socketId).emit("ai_scan_rays", { rays });
+}
+
+function syncRoomAIScanRays(room: ServerRoomState, includeActiveRays = false, now?: number): void {
+  const subscription = room.aiScanSubscription;
+  if (!subscription || (!includeActiveRays && !subscription.hasRays)) return;
+  if (getRoomHostSocketId(room.board) !== subscription.socketId) {
+    room.aiScanSubscription = undefined;
+    return;
+  }
+
+  const rays = getRoomAICenterScans(room, now);
+  if (rays.length > 0 ? !includeActiveRays : !subscription.hasRays) return;
+  subscription.hasRays = rays.length > 0;
+  room.io.to(subscription.socketId).emit("ai_scan_rays", { rays });
 }
 
 export function createRoomUpdate(roomId: string): BoardUpdate {

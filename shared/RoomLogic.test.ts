@@ -8,6 +8,7 @@ import {
   completeRoundStartCountdown,
   dealRoomHands,
   getReactionDelay,
+  getRoomAICenterScans,
   setRoomAIBoardAttention,
   startRoomGame,
   tickRoom,
@@ -56,7 +57,11 @@ import { createRoomState } from "./RoomState";
     assert.equal(peek(board.piles[0])?.value, 3, "the default live Pounce watch still sees the advance");
     return { type: "wait" };
   }, () => {
-    assert.equal(tickRoom(room, room.aiCooldowns[0]).actions[0]?.move.type, "wait");
+    const now = room.aiCooldowns[0];
+    const tick = tickRoom(room, now);
+    assert.equal(tick.actions[0]?.move.type, "wait");
+    assert.equal(tick.aiCenterScansChanged, undefined);
+    assert.deepEqual(getRoomAICenterScans(room, now), []);
   });
 }
 
@@ -95,6 +100,17 @@ import { createRoomState } from "./RoomState";
     assert.deepEqual(tick.actions, []);
     assert.equal(tick.hasUpdate || tick.hasHandUpdate, false);
     assert.equal(room.board.ticksSinceMove, waitCount);
+    assert.equal(tick.aiCenterScansChanged, true);
+    assert.deepEqual(getRoomAICenterScans(room, startedAt), [
+      { playerIndex: 0, kind: "pile", piles: [0], remainingMs: scanEnd - startedAt },
+    ]);
+    assert.deepEqual(getRoomAICenterScans(room, scanEnd - 1), [
+      { playerIndex: 0, kind: "pile", piles: [0], remainingMs: 1 },
+    ]);
+    assert.deepEqual(getRoomAICenterScans(room, scanEnd), []);
+    room.board.isPaused = true;
+    assert.deepEqual(getRoomAICenterScans(room, startedAt), []);
+    room.board.isPaused = false;
 
     const unread = decisions[1].board.piles.slice(0, 3);
     assert.deepEqual(unread.map((pile) => pile.length), [1, 1, 1]);
@@ -105,7 +121,9 @@ import { createRoomState } from "./RoomState";
     tickRoom(room, scanEnd - 1);
     assert.deepEqual(visibleTops[0], [undefined, undefined, undefined]);
     room.aiCooldowns[1] = scanEnd;
-    tickRoom(room, scanEnd);
+    const finished = tickRoom(room, scanEnd);
+    assert.equal(finished.aiCenterScansChanged, true);
+    assert.deepEqual(getRoomAICenterScans(room, scanEnd), []);
     assert.equal(decisions.length, 2, "the bot uses the result before selecting another scan");
     assert.deepEqual(visibleTops[0], [3, undefined, undefined], "the look only reads the chosen pile from the delayed board");
     assert.deepEqual(visibleTops[1], [4, 6, 1], "the fixed seat still uses default vision");

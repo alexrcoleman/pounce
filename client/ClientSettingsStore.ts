@@ -17,6 +17,7 @@ export type ClientSettingsStoreOptions = {
   easyReadCards?: boolean;
   leftHandedMode?: boolean;
   scale?: number;
+  showAIScanRays?: boolean;
   showFramerate?: boolean;
   showNetworkStats?: boolean;
   soundEffectVolume?: number;
@@ -25,6 +26,7 @@ export type ClientSettingsStoreOptions = {
 
 const DRAG_INPUT_MODE_STORAGE_KEY = "pounce::drag-input-mode";
 const EASY_READ_CARDS_STORAGE_KEY = "pounce::easy-read-cards";
+const SHOW_AI_SCAN_RAYS_STORAGE_KEY = "pounce::show-ai-scan-rays";
 const SHOW_FRAMERATE_STORAGE_KEY = "pounce::show-framerate";
 const SHOW_NETWORK_STATS_STORAGE_KEY = "pounce::show-network-stats";
 const SOUND_EFFECT_VOLUME_STORAGE_KEY = "pounce::sound-effect-volume";
@@ -37,6 +39,7 @@ export default class ClientSettingsStore {
   leftHandedMode = false;
   scale = 1;
   settingsPage: SettingsPage = "main";
+  showAIScanRays = false;
   showFramerate = false;
   showNetworkStats = false;
   soundEffectVolume = DEFAULT_SOUND_EFFECT_VOLUME_PERCENT;
@@ -54,6 +57,7 @@ export default class ClientSettingsStore {
       0.5,
       2
     );
+    this.showAIScanRays = options.showAIScanRays ?? this.showAIScanRays;
     this.showFramerate = options.showFramerate ?? this.showFramerate;
     this.showNetworkStats = options.showNetworkStats ?? this.showNetworkStats;
     this.soundEffectVolume = normalizeStoredNumber(
@@ -77,6 +81,10 @@ export default class ClientSettingsStore {
     this.easyReadCards = readStoredBoolean(
       EASY_READ_CARDS_STORAGE_KEY,
       this.easyReadCards
+    );
+    this.showAIScanRays = readStoredBoolean(
+      SHOW_AI_SCAN_RAYS_STORAGE_KEY,
+      this.showAIScanRays
     );
     this.showFramerate = readStoredBoolean(
       SHOW_FRAMERATE_STORAGE_KEY,
@@ -129,6 +137,11 @@ export default class ClientSettingsStore {
   setEasyReadCards(easyReadCards: boolean) {
     this.easyReadCards = easyReadCards;
     writeStoredValue(EASY_READ_CARDS_STORAGE_KEY, String(easyReadCards));
+  }
+
+  setShowAIScanRays(showAIScanRays: boolean) {
+    this.showAIScanRays = showAIScanRays;
+    writeStoredValue(SHOW_AI_SCAN_RAYS_STORAGE_KEY, String(showAIScanRays));
   }
 
   setShowFramerate(showFramerate: boolean) {
