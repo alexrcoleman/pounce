@@ -3,7 +3,7 @@ import { AI_CURSOR_REACTION_DELAY_MS, getAICursorHands } from "../AICursorVisibi
 import { DEFAULT_AI_LEVEL, getAISpeedMultiplier, MAX_AI_LEVEL } from "../AIDifficulty";
 import { peek } from "../CardUtils";
 import deepClone from "../deepClone";
-import { addPlayer, type CardState } from "../GameUtils";
+import { addPlayer, type CardState, type CursorState } from "../GameUtils";
 import { executeMove } from "../MoveHandler";
 import { getReactionDelay, getRoomHandDelta, resetRoomHandAfterCenterPlay, setRoomPaused, tickRoom, updateRoomHand } from "../RoomLogic";
 import { createRoomState, type RoomState } from "../RoomState";
@@ -52,10 +52,11 @@ for (const withSpectator of [false, true]) {
     }
     assert(updateRoomHand(room, 1, { item: three, location: two }, hoverAt));
     assert.deepEqual(getRoomHandDelta(room, 1)?.hand.item, three);
-    tickRoom(room, visibleAt - 1);
-    assert.notDeepEqual(room.hands[0].item, pounceFour);
-    assert.notDeepEqual(room.hands[2].item, wasteFour);
+    assert.equal(getAICursorHands(room, visibleAt - 1)[1].item, undefined);
     room.aiCooldowns[0] = room.aiCooldowns[2] = visibleAt;
+    tickRoom(room, visibleAt - 1);
+    assert.equal(room.hands[0]?.item, undefined);
+    assert.equal(room.hands[2]?.item, undefined);
     tickRoom(room, visibleAt);
     assert.deepEqual(room.hands[0].item, pounceFour);
     assert.deepEqual(room.hands[2].item, wasteFour);
@@ -139,8 +140,12 @@ withDeterministicTiming(() => {
   assert.equal(getRoomHandDelta(room, 1)?.hand.item, null);
   assert.equal(getAICursorHands(room, start + AI_CURSOR_REACTION_DELAY_MS - 1)[1].item, undefined);
   const observed: (CardState | null | undefined)[] = [];
-  getAICursorHands(room, releaseAt + AI_CURSOR_REACTION_DELAY_MS, (hands, seat) => observed.push(hands[seat].item));
-  assert.deepEqual(observed, [five, null]);
+  const record = (hands: readonly CursorState[], seat: number) => observed.push(hands[seat].item);
+  getAICursorHands(room, start + AI_CURSOR_REACTION_DELAY_MS, record);
+  getAICursorHands(room, releaseAt + AI_CURSOR_REACTION_DELAY_MS - 1, record, true);
+  assert.deepEqual(observed, [five, five]);
+  getAICursorHands(room, releaseAt + AI_CURSOR_REACTION_DELAY_MS, record);
+  assert.deepEqual(observed, [five, five, null]);
 
   updateRoomHand(room, 1, { item: five }, releaseAt + AI_CURSOR_REACTION_DELAY_MS + 1);
   assert(setRoomPaused(room, true));

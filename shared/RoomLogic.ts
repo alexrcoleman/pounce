@@ -149,7 +149,8 @@ export function tickRoom(room: RoomState, now = Date.now()): RoomTickResult {
   } else {
     const aiHands = getAICursorHands(room, now, champion && ((hands, seat, visibleAt) =>
       observePounceChampionHand(champion, room, hands, seat, visibleAt)
-    ));
+    ), champion?.needsCursorSnapshot);
+    if (champion) champion.needsCursorSnapshot = false;
     const shuffledPlayers = board.players
       .slice()
       .map((p, i) => [p, i] as const);

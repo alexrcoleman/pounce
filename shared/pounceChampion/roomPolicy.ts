@@ -16,6 +16,7 @@ export type PounceChampionRound = {
   seats: BoardState["players"];
   reviewer: PounceRoomReviewer;
   memory: number[][];
+  needsCursorSnapshot: boolean;
   attempts: number;
   startedAt: number;
   clockScale: number;
@@ -37,7 +38,7 @@ export function preparePounceChampionRound(room: RoomState, now: number, enabled
       round.seats.some((player, index) => player !== board.players[index])) {
     round = {
       board, seats: board.players.slice(), reviewer: createPounceChampionReviewer(),
-      memory: [], attempts: 0, startedAt: now, clockScale,
+      memory: [], needsCursorSnapshot: true, attempts: 0, startedAt: now, clockScale,
     };
     rounds.set(room, round);
   }

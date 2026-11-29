@@ -41,11 +41,18 @@ export function queueAICursorUpdate(room: RoomState, seat: number, now: number):
 export function getAICursorHands(
   room: RoomState,
   now: number,
-  observe?: (hands: readonly CursorState[], seat: number, visibleAt: number) => void
+  observe?: (hands: readonly CursorState[], seat: number, visibleAt: number) => void,
+  replayObserved = false
 ): readonly CursorState[] {
   if (room.settings.simulationMode) return room.hands;
 
   const { hands, pending } = getVisibility(room);
+  if (replayObserved && observe) {
+    const replayAt = Math.min(now, pending[0]?.visibleAt ?? now);
+    hands.forEach((hand, seat) => {
+      if (hand.item || hand.location) observe(hands, seat, replayAt);
+    });
+  }
   let consumed = 0;
   for (const update of pending) {
     if (update.visibleAt > now) break;
