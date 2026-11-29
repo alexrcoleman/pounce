@@ -1,17 +1,21 @@
 import { canPlayOnCenterPile, cardEquals, peek } from "../CardUtils";
-import { cursorLocationsEqual, type BoardState } from "../GameUtils";
+import { cursorLocationsEqual, type BoardState, type CardState } from "../GameUtils";
+import { hasDirectPounceUnload } from "../PounceActionAdvantage";
+import { seesIncomingPredecessor } from "../PounceIncomingPremove";
 import { getPouncePublicMoveCard } from "../PouncePublicAfterstate";
 import { observePounceHeldBank, projectPounceCompletedDrag, type PounceCompletedDragWitness } from "./foundation";
 import { getPounceActionMotorGeometry, getPounceMotorMeanMs } from "./motor";
 import type { PounceRoomReviewer } from "./types";
-import { bestIndex } from "./upperPolicyUtils";
+import { bestIndex, prefer } from "./upperPolicyUtils";
 
 type Flight = { witness: PounceCompletedDragWitness; upperArrival: number };
+type StagedPounce = { card: CardState; waited: boolean };
 const maxRemaining = 180;
 
 export function createIncomingBoardReviewer(base: PounceRoomReviewer): PounceRoomReviewer {
   const flights: (Flight | undefined)[] = [];
   const priorBoards: (BoardState | undefined)[] = [];
+  const stagedPounce: (StagedPounce | undefined)[] = [];
   let now = 0;
   return {
     ...base,
@@ -37,6 +41,11 @@ export function createIncomingBoardReviewer(base: PounceRoomReviewer): PounceRoo
       const current = base.projectObservedBoard?.(board, seat, hands) ?? board;
       priorBoards[seat] = undefined;
       if (board.players.length !== 4 || board.players.some(({ isSpectating }) => isSpectating) || hands[seat]?.item) return current;
+      const actor = current.players[seat];
+      const pounce = peek(actor.pounceDeck);
+      const ordinaryCards = [peek(actor.flippedDeck), ...actor.stacks.map(peek)];
+      const ownSources = [{ type: "pounce" as const }, { type: "deck" as const },
+        ...actor.stacks.map((_, index) => ({ type: "solitaire" as const, index }))];
       let projected = current;
       for (let rival = 0; rival < flights.length; rival++) {
         const flight = flights[rival];
@@ -44,9 +53,14 @@ export function createIncomingBoardReviewer(base: PounceRoomReviewer): PounceRoo
         const { witness } = flight;
         if (!cardEquals(hands[rival]?.item, witness.card) || !cursorLocationsEqual(hands[rival]?.location, witness.prior) ||
           !cardEquals(peek(projected.piles[witness.dest]), witness.prior)) continue;
-        const actor = current.players[seat];
-        const ownSources = [{ type: "pounce" as const }, { type: "deck" as const },
-          ...actor.stacks.map((_, index) => ({ type: "solitaire" as const, index }))];
+        const pile = projected.piles[witness.dest];
+        const next = projectPounceCompletedDrag(projected, witness);
+        const nextPile = next.piles[witness.dest];
+        const changesOrdinaryBank = ordinaryCards.some((card) => card &&
+          canPlayOnCenterPile(pile, card) !== canPlayOnCenterPile(nextPile, card));
+        const opensPounceBank = pounce && canPlayOnCenterPile(nextPile, pounce) && !canPlayOnCenterPile(pile, pounce);
+        // A predicted Pounce bank cannot be taken early. Keep the staging choice on this lane.
+        if (opensPounceBank && !changesOrdinaryBank) continue;
         const rivalRemaining = flight.upperArrival - now;
         const winnable = ownSources.some((source) => {
           const move = { type: "c2c" as const, source, dest: witness.dest };
@@ -56,26 +70,39 @@ export function createIncomingBoardReviewer(base: PounceRoomReviewer): PounceRoo
           return geometry && .80 * getPounceMotorMeanMs(geometry) <= rivalRemaining;
         });
         if (winnable) continue;
-        projected = projectPounceCompletedDrag(projected, witness);
+        projected = next;
       }
-      if (projected !== current) {
-        const actor = current.players[seat];
-        const sources = [peek(actor.pounceDeck), peek(actor.flippedDeck), ...actor.stacks.map(peek)];
-        const relevant = projected.piles.some((pile, dest) => pile !== current.piles[dest] && sources.some((card) => card &&
-          canPlayOnCenterPile(pile, card) !== canPlayOnCenterPile(current.piles[dest], card)));
-        if (relevant) {
-          priorBoards[seat] = current;
-          return projected;
-        }
-      }
-      return current;
+      if (projected === current) return current;
+      const sources = [pounce, ...ordinaryCards];
+      const relevant = projected.piles.some((pile, dest) => pile !== current.piles[dest] && sources.some((card) => card &&
+        canPlayOnCenterPile(pile, card) !== canPlayOnCenterPile(current.piles[dest], card)));
+      if (!relevant) return current;
+      priorBoards[seat] = current;
+      return projected;
     },
     reviewDecision(decision) {
       const ordinary = base.reviewDecision(decision);
       const { board, playerIndex: seat, candidates, hands, scores } = decision;
+      const ranks = ordinary ?? scores;
+      const stage = stagedPounce[seat];
+      if (stage) {
+        if (!cardEquals(peek(board.players[seat].pounceDeck), stage.card) ||
+          !seesIncomingPredecessor(board, seat, hands, stage.card)) {
+          stagedPounce[seat] = undefined;
+        } else if (!stage.waited && cardEquals(hands[seat]?.item, stage.card) &&
+          !hasDirectPounceUnload(candidates)) {
+          const next = candidates[bestIndex(ranks)].move.type;
+          if (next === "cycle" || next === "flip_deck") {
+            const wait = candidates.findIndex(({ move }) => move.type === "wait");
+            if (wait >= 0) {
+              stage.waited = true;
+              return prefer(ranks, wait);
+            }
+          }
+        }
+      }
       const current = priorBoards[seat];
       if (!current) return ordinary;
-      const ranks = ordinary ?? scores;
       const filtered = ranks.map((value, index) => {
         const { move } = candidates[index];
         if (move.type !== "c2c" || board.piles[move.dest] === current.piles[move.dest]) return value;
@@ -89,6 +116,21 @@ export function createIncomingBoardReviewer(base: PounceRoomReviewer): PounceRoo
       if (!Number.isFinite(filtered[best])) return candidates.map(({ move }) => move.type === "wait" ? 0 : -Infinity);
       return filtered;
     },
-    reviewDeckRotation() { base.reviewDeckRotation?.(); flights.length = 0; priorBoards.length = 0; },
+    reviewMove(event) {
+      base.reviewMove?.(event);
+      const { move, result, playerIndex: seat } = event;
+      const picked = result?.cursorMoveItem;
+      if (move.type === "premove" && move.source.type === "pounce" && picked) {
+        if (!cardEquals(stagedPounce[seat]?.card, picked)) stagedPounce[seat] = { card: picked, waited: false };
+      } else if (result?.boardChanged) {
+        stagedPounce[seat] = undefined;
+      }
+    },
+    reviewDeckRotation() {
+      base.reviewDeckRotation?.();
+      flights.length = 0;
+      priorBoards.length = 0;
+      stagedPounce.length = 0;
+    },
   };
 }
