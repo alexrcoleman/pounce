@@ -6,7 +6,7 @@ import {
   getMoveImmediatePointDelta,
 } from "./ActionRankingPolicy";
 import { getBasicAIMove } from "./ComputerV1";
-import { createBoard, type BoardState, type CardState } from "./GameUtils";
+import { createBoard, type BoardState, type CardState, type CursorState } from "./GameUtils";
 import {
   executeMove,
   resolveAIMoveForBoard,
@@ -162,6 +162,76 @@ assert.notStrictEqual(deckCycleFeatureIndex, -1);
     2,
     "stale AI Ace moves should retarget to the most central empty pile"
   );
+}
+
+{
+  const board = createActiveBoard();
+  const successor = card("diamonds", 4);
+  const predecessor = card("diamonds", 3, 1);
+  const foundation = card("diamonds", 2, 1);
+  const otherFoundation = card("spades", 2, 1);
+  board.piles[0] = [foundation];
+  board.piles[1] = [otherFoundation];
+  board.players[0].pounceDeck = [successor];
+  board.players[0].flippedDeck = [card("spades", 4)];
+  board.players[0].stacks = [
+    [card("clubs", 13)], [card("spades", 13)],
+    [card("clubs", 11)], [card("spades", 11)],
+  ];
+  board.players[1].flippedDeck = [predecessor];
+
+  const indices = ([
+    "opponent.playablePredecessorExposedCount",
+    "opponent.playablePredecessorPointedCount",
+    "opponent.playablePredecessorHeldCount",
+    "opponent.playablePredecessorOverFoundationCount",
+  ] as const).map((name) => ACTION_RANKING_FEATURE_NAMES.indexOf(name));
+  const noCues = [0, 0, 0, 0];
+  const cues = (features: number[]) => indices.map((index) => features[index]);
+  const expectedByPhase: [CursorState, number[]][] = [
+    [{}, [0.2, 0, 0, 0]],
+    [{ location: predecessor }, [0, 0.2, 0, 0]],
+    [{ item: predecessor }, [0, 0, 0.2, 0]],
+    [{ item: predecessor, location: otherFoundation }, [0, 0, 0.2, 0]],
+    [{ item: predecessor, location: foundation }, [0, 0, 0, 0.2]],
+  ];
+  const getCandidates = (ownHand: CursorState, opponentHand: CursorState) =>
+    enumerateActionRankingCandidates(board, 0, {
+      includePremove: true,
+      includeWait: true,
+      hands: [ownHand, opponentHand],
+    });
+  const legalKeys = getCandidates({}, {}).map(({ key }) => key);
+  for (const [opponentHand, expected] of expectedByPhase) {
+    const candidates = getCandidates({ item: successor }, opponentHand);
+    assert.deepStrictEqual(candidates.map(({ key }) => key), legalKeys);
+    const premove = candidates.find(({ move }) => move.type === "premove" && move.source.type === "pounce");
+    const unrelated = candidates.find(({ move }) => move.type === "premove" && move.source.type === "deck");
+    const wait = candidates.find(({ move }) => move.type === "wait");
+    assert(premove && unrelated && wait);
+    assert.deepStrictEqual(cues(premove.features), expected);
+    assert.deepStrictEqual(cues(wait.features), expected);
+    assert.deepStrictEqual(cues(unrelated.features), noCues);
+  }
+
+  board.players[1].isSpectating = true;
+  const wait = getCandidates({ item: successor }, { item: predecessor, location: foundation })
+    .find(({ move }) => move.type === "wait");
+  assert(wait);
+  assert.deepStrictEqual(cues(wait.features), noCues);
+
+  board.players[1].isSpectating = false;
+  board.players[1].flippedDeck = [];
+  board.players[1].deck = [predecessor];
+  const hidden = getCandidates({ item: successor }, {})
+    .find(({ move }) => move.type === "wait");
+  assert(hidden);
+  assert.deepStrictEqual(cues(hidden.features), noCues);
+
+  const visibleViaCursor = getCandidates({ item: successor }, { item: predecessor, location: foundation })
+    .find(({ move }) => move.type === "wait");
+  assert(visibleViaCursor);
+  assert.deepStrictEqual(cues(visibleViaCursor.features), [0, 0, 0, 0.2]);
 }
 
 console.log("Validated action-ranking policy helpers.");

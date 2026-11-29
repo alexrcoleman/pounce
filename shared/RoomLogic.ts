@@ -57,7 +57,6 @@ import {
 import { getCurrentAIDragMove } from "./ComputerV1";
 import { getConfiguredAIMove, usesBundledPounceChampion } from "./NeuralActionRankingBot";
 import {
-  observePounceChampionHand,
   observePounceChampionMove,
   preparePounceChampionRound,
   resetPounceChampionRound,
@@ -147,10 +146,7 @@ export function tickRoom(room: RoomState, now = Date.now()): RoomTickResult {
       startRoomGame(room, now);
     }
   } else {
-    const aiHands = getAICursorHands(room, now, champion && ((hands, seat, visibleAt) =>
-      observePounceChampionHand(champion, room, hands, seat, visibleAt)
-    ), champion?.needsCursorSnapshot);
-    if (champion) champion.needsCursorSnapshot = false;
+    const aiHands = getAICursorHands(room, now);
     const shuffledPlayers = board.players
       .slice()
       .map((p, i) => [p, i] as const);

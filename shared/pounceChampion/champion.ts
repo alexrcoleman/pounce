@@ -4,12 +4,12 @@ import championModel from "../models/pounceChampion/strategy-format-candidate.js
 import scopedCheckpoint from "../models/pounceChampion/pounce-gpu-ppo-wide-terminal-v1.json";
 import { createCenterDeadlineReviewer } from "./centerDeadline";
 import { supportsPounceChampion } from "./format";
-import { createDelayedOutcomeReviewer, createObservedDeadlineReviewer } from "./foundation";
-import { createIncomingBoardReviewer } from "./incomingBoard";
+import { createDeadlineBankReviewer } from "./foundationDeadline";
+import { createDelayedOutcomeReviewer } from "./foundationGuard";
 import { createParallelLanesReviewer } from "./parallelLanes";
 import { createTerminalReadoutReviewer } from "./terminalReadout";
 import type { PounceRoomReviewer } from "./types";
-import { assertCompatiblePouncePpoReference, greedyGuard, isEarlyStall, reviewProtectedPouncePpoDecision, scorePouncePpoReference } from "./upperPolicyUtils";
+import { assertCompatiblePouncePpoReference, bestIndex, greedyGuard, isEarlyStall, reviewProtectedPouncePpoDecision, scorePouncePpoReference } from "./upperPolicyUtils";
 
 export const pounceChampionModel = championModel as NeuralActionRankingModel;
 let scorer: NeuralActionRankingPolicy | undefined;
@@ -35,6 +35,12 @@ function createScopedPpoReviewer(base: PounceRoomReviewer): PounceRoomReviewer {
   return {
     ...base,
     reviewDecision(decision) {
+      const { candidates, hands, playerIndex } = decision;
+      const hand = hands[playerIndex];
+      // The network owns staging and every choice about what to do with a card in hand.
+      if (hand?.item || hand?.items?.length ||
+          candidates[bestIndex(decision.scores)]?.move.type === "premove") return;
+
       const scores = decision.scores.slice();
       const inScope = supportsPounceChampion(decision.board);
       const updated = inScope && isEarlyStall(decision)
@@ -42,17 +48,19 @@ function createScopedPpoReviewer(base: PounceRoomReviewer): PounceRoomReviewer {
         : decision;
       const allowsLayout = inScope ? layout(decision) : undefined;
       const protectedScores = inScope ? greedyGuard(updated, scores, options, allowsLayout) : scores;
-      return reviewProtectedPouncePpoDecision(base, updated, protectedScores) ?? protectedScores ??
+      const ranking = reviewProtectedPouncePpoDecision(base, updated, protectedScores) ?? protectedScores ??
         (updated === decision ? undefined : updated.scores);
+      if (ranking && candidates[bestIndex(ranking)]?.move.type === "premove") return;
+      return ranking;
     },
   };
 }
 
 /** Build the same reviewer stack for live rooms and benchmark replays. */
 export function createPounceChampionReviewer(): PounceRoomReviewer {
-  const observed = createObservedDeadlineReviewer();
-  const center = createCenterDeadlineReviewer(observed, createDelayedOutcomeReviewer("baseline"));
+  const deadline = createDeadlineBankReviewer(createDelayedOutcomeReviewer("candidate"));
+  const center = createCenterDeadlineReviewer(deadline, createDelayedOutcomeReviewer("baseline"));
   const lanes = createParallelLanesReviewer(center);
   const terminal = createTerminalReadoutReviewer(lanes, createDelayedOutcomeReviewer("baseline"));
-  return createIncomingBoardReviewer(createScopedPpoReviewer(terminal));
+  return createScopedPpoReviewer(terminal);
 }

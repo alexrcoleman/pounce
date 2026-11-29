@@ -3,19 +3,14 @@ import { isProductiveMove, type Move } from "../MoveHandler";
 import {
   allowsVisibleLaneOverride,
   createPounceLaneLayoutTracker,
-  reviewPounceActionAdvantage,
-  type PounceActionAdvantageModel,
 } from "../PounceActionAdvantage";
 import { createPounceConnectorPolicy } from "../PounceConnectorPolicy";
-import { reviewIncomingPremove } from "../PounceIncomingPremove";
 import { getLateCenterRaces } from "../PouncePlanner";
 import { supportsPounceChampion } from "./format";
-import incomingModel from "../models/pounceChampion/pounce-incoming-advantage-model-1.json";
 import outcomeModel from "../models/pounceChampion/pounce-whole-round-delayed-tuner-weights.json";
 import type { PounceRoomReviewer } from "./types";
 import { bestIndex, prefer } from "./upperPolicyUtils";
 
-const incoming = incomingModel as PounceActionAdvantageModel;
 const outcomeUnits: readonly [number, readonly [ActionRankingFeatureName, number][]][] = [
   [5, [["source.exposedCenterPlayable", 2], ["solitaire.exposesCenterPlayable", 2]]],
   [9, [["strategy.centerOwnPounceFollow", 1]]],
@@ -42,8 +37,7 @@ function createReactiveReviewer(): PounceRoomReviewer {
       const lost = getLateCenterRaces(board, playerIndex, candidates, hands, 1.1);
       const masked = lost.length ? scores.map((score, index) => lost.includes(index) ? -Infinity : score) : undefined;
       const context = masked ? { ...decision, scores: masked } : decision;
-      return reviewIncomingPremove(context, "unblock", 1) ??
-        reviewPounceActionAdvantage(context, incoming) ?? connector.reviewDecision(context) ?? masked;
+      return connector.reviewDecision(context) ?? masked;
     },
     reviewMove: connector.reviewMove,
   };
