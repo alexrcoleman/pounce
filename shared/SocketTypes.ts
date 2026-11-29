@@ -5,6 +5,7 @@ import {
   CursorState,
 } from "./GameUtils";
 import { Move } from "./MoveHandler";
+import type { AICenterScan } from "./AICenterAttention";
 import type { ServerDrainStage } from "./ServerDrainNotice";
 import type { AIMode, RoomSettings } from "./RoomState";
 import type { RoundAnalysis } from "./RoundAnalysis";
@@ -91,6 +92,7 @@ export type ServerToClientEvents = {
   server_notice: (args: ServerNotice) => void;
   stuck_update: (args: StuckUpdate) => void;
   room_action: (args: RoomAction) => void;
+  ai_scan_rays: (args: { rays: readonly AICenterScan[] }) => void;
   update_hand_delta: (args: HandUpdateDelta) => void;
   update_hands: (args: { hands: CursorState[]; versions?: number[] }) => void;
   update: (args: BoardUpdate) => void;
@@ -107,6 +109,7 @@ export type ClientToServerEvents = {
   set_ai_level: (args: { speed: number }) => void;
   set_ai_mode: (args: { mode: AIMode }) => void;
   set_ai_board_attention: (args: { enabled: boolean }) => void;
+  set_ai_scan_rays: (args: { enabled: boolean }) => void;
   restart_game: () => void;
   update_hand: (args: {
     item?: CardState | null;

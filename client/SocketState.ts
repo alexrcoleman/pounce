@@ -1,5 +1,6 @@
 import { BoardState, CursorState, isGameOver } from "../shared/GameUtils";
 import { DEFAULT_AI_LEVEL } from "../shared/AIDifficulty";
+import type { AICenterScan } from "../shared/AICenterAttention";
 import { makeAutoObservable } from "mobx";
 import deepClone from "../shared/deepClone";
 import {
@@ -30,6 +31,7 @@ type PendingMoveAction = {
 };
 
 export type RoomActionApplyResult = "applied" | "stale" | "needs_sync";
+export type DisplayAICenterScan = AICenterScan & { expiresAt: number };
 
 const SERVER_TIME_SAFETY_BUFFER_MS = 100;
 
@@ -61,6 +63,7 @@ export default class SocketState {
   handUpdateVersions: number[] = [];
   pendingMoves: PendingMoveAction[] = [];
   reactions: PlayerReaction[] = [];
+  aiCenterScans: readonly DisplayAICenterScan[] = [];
   roundAnalysis: RoundAnalysis | null = null;
   // Client-owned board view. It is always synced in place from the server
   // snapshot plus any pending optimistic moves, so observers keep one stable
@@ -74,6 +77,30 @@ export default class SocketState {
   get board(): BoardState | null {
     return this.clientsideMutableBoard;
   }
+
+  get canSubscribeToAIScanRays(): boolean {
+    const host = this.getHostPlayerIndex();
+    return this.isConnected && !this.isAwaitingRoomSync && host >= 0 &&
+      this.board?.players[host].socketId === this.socketId &&
+      this.roomSettings.aiBoardAttention && this.roomSettings.aiMode !== "fixed" &&
+      !this.roomSettings.simulationMode;
+  }
+
+  get canShowAIScanRays(): boolean {
+    const board = this.board;
+    return this.canSubscribeToAIScanRays && board?.isActive === true && !board.isPaused &&
+      board.roundStartsAt == null && !this.isGameOver;
+  }
+
+  updateAICenterScans(rays: readonly AICenterScan[], receivedAt = Date.now()): void {
+    if (!this.canShowAIScanRays) {
+      this.aiCenterScans = [];
+      return;
+    }
+    this.aiCenterScans = rays.filter(({ remainingMs }) => Number.isFinite(remainingMs) && remainingMs > 0)
+      .map((ray) => ({ ...ray, expiresAt: receivedAt + ray.remainingMs }));
+  }
+
   onUpdate(data: BoardUpdate) {
     if (data.revision < this.serverRevision) {
       if (!this.isAwaitingRoomSync) {
@@ -116,6 +143,7 @@ export default class SocketState {
       data.roundAnalysis ?? null
     );
     this.rebaseClientBoardFromServer();
+    if (!this.canShowAIScanRays) this.aiCenterScans = [];
   }
   onRoomAction(action: RoomAction): RoomActionApplyResult {
     if (action.revision <= this.serverRevision) {
@@ -152,6 +180,7 @@ export default class SocketState {
   }
   beginRoomSync() {
     this.isAwaitingRoomSync = true;
+    this.aiCenterScans = [];
   }
   setPingLatency(latency: number | null) {
     this.pingLatency =
@@ -208,6 +237,7 @@ export default class SocketState {
     this.hands = [];
     this.handUpdateVersions = [];
     this.reactions = [];
+    this.aiCenterScans = [];
     this.rebaseClientBoardFromServer();
   }
   getActivePlayerIndex() {
@@ -299,6 +329,7 @@ export default class SocketState {
     this.isPingUnstable = false;
     this.pendingMoves = [];
     this.reactions = [];
+    this.aiCenterScans = [];
     this.hands = [];
     this.handUpdateVersions = [];
     this.roundAnalysis = null;
@@ -346,7 +377,7 @@ export default class SocketState {
     return "applied";
   }
   private requireRoomSync(): RoomActionApplyResult {
-    this.isAwaitingRoomSync = true;
+    this.beginRoomSync();
     return "needs_sync";
   }
   private discardPendingRoomAction(action: RoomAction): PendingMoveAction | null {

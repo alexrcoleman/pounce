@@ -451,6 +451,7 @@ export default function useGameSocket(
     socket.on("update_hands", ({ hands, versions }) => {
       runInAction(() => state.updateHands(hands, versions));
     });
+    socket.on("ai_scan_rays", ({ rays }) => state.updateAICenterScans(rays));
     socket.on("update", (data) => {
       const pendingJoinKey = pendingJoinRoomRef.current;
       const hadBoard = state.board != null;

@@ -1,4 +1,5 @@
 import React, { type ReactNode } from "react";
+import { reaction } from "mobx";
 
 import type ClientSettingsStore from "./ClientSettingsStore";
 import type { GameSocket } from "./GameConnection";
@@ -23,6 +24,25 @@ export function ClientProvider({
     () => ({ settings, socket, state }),
     [settings, socket, state]
   );
+
+  React.useEffect(() => {
+    if (!socket) return;
+    let subscribed = false;
+    const dispose = reaction(
+      () => settings.showAIScanRays && state.canSubscribeToAIScanRays,
+      (enabled) => {
+        if (state.isConnected && (enabled || subscribed)) socket.emit("set_ai_scan_rays", { enabled });
+        subscribed = enabled;
+        if (!enabled) state.updateAICenterScans([]);
+      },
+      { fireImmediately: true }
+    );
+    return () => {
+      dispose();
+      if (subscribed && state.isConnected) socket.emit("set_ai_scan_rays", { enabled: false });
+      state.updateAICenterScans([]);
+    };
+  }, [settings, socket, state]);
 
   return React.createElement(ClientContext.Provider, { value }, children);
 }

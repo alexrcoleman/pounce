@@ -394,6 +394,18 @@ export default observer(function SettingsDialog({
                   }
                 />
               ) : null}
+              {state.canSubscribeToAIScanRays ? (
+                <SettingRow
+                  title="Show AI scan rays"
+                  control={
+                    <Switch
+                      aria-label="Show AI scan rays"
+                      checked={settings.showAIScanRays}
+                      onChange={settings.setShowAIScanRays}
+                    />
+                  }
+                />
+              ) : null}
               <SettingRow
                 title="Simulation mode"
                 control={

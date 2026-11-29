@@ -85,6 +85,31 @@ const cycleMove: Move = { type: "cycle" };
   assert.equal(state.roomSettings.aiBoardAttention, false);
 }
 
+{
+  const { board, settings } = createTestRoomBoard();
+  const visionSettings = { ...settings, aiMode: "trained" as const, aiBoardAttention: true };
+  const rays = [{ playerIndex: 1, kind: "pile" as const, piles: [2], remainingMs: 125 }];
+  const state = createConnectedState(board, visionSettings);
+  assert.equal(state.canSubscribeToAIScanRays, true);
+  state.updateAICenterScans(rays, 1000);
+  assert.deepEqual(state.aiCenterScans, [{ ...rays[0], expiresAt: 1125 }]);
+
+  const update = { board: { ...board, isPaused: true }, settings: visionSettings, stuckPlayerIndices: [], time: 1050, revision: 1 };
+  state.onUpdate(update);
+  assert.deepEqual(state.aiCenterScans, []);
+  state.updateAICenterScans(rays, 1050);
+  assert.deepEqual(state.aiCenterScans, []);
+
+  state.onUpdate({ ...update, board, revision: 2 });
+  state.updateAICenterScans(rays, 1200);
+  state.onDisconnect();
+  assert.deepEqual(state.aiCenterScans, []);
+  state.onConnect("new-socket");
+  assert.equal(state.canSubscribeToAIScanRays, false, "wait for the new socket to own the room");
+  state.updateAICenterScans(rays, 1250);
+  assert.deepEqual(state.aiCenterScans, []);
+}
+
 function createConnectedState(
   board: BoardState,
   settings: ReturnType<typeof createRoomState>["settings"]

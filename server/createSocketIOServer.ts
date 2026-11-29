@@ -15,8 +15,10 @@ import {
   createRoomUpdate,
   createRoom,
   getRoom,
+  getRoomHostSocketId,
   markRoomUpdated,
   scheduleRoomDelete,
+  setRoomAIScanSubscription,
 } from "../server/Rooms";
 import {
   clearRoomHand,
@@ -140,6 +142,7 @@ export default function createSocketIOServer() {
   io.of("/").adapter.on("leave-room", (id, userId) => {
     if (id.startsWith("pounce:")) {
       console.log(userId + " left " + id);
+      setRoomAIScanSubscription(id, userId, false);
       if (markPlayerDisconnected(id, userId)) {
         markRoomUpdated(id);
         broadcastUpdate(id);
@@ -605,6 +608,11 @@ export default function createSocketIOServer() {
         broadcastUpdate(roomId);
       }
     });
+    socket.on("set_ai_scan_rays", (args) => {
+      if (user.currentRoom != null && typeof args?.enabled === "boolean") {
+        setRoomAIScanSubscription(user.currentRoom, socket.id, args.enabled);
+      }
+    });
     socket.on("disconnecting", () => {
       Array.from(socket.rooms)
         .filter((roomId) => roomId.startsWith("pounce:"))
@@ -973,19 +981,8 @@ function schedulePlayerCenterCursorReset(
   }, PLAYER_CENTER_CURSOR_RESET_DELAY_MS);
 }
 
-function isHost(
-  board: { players: { disconnected?: boolean; socketId: string | null }[] },
-  socketId: string
-) {
-  const playerIndex = board.players.findIndex((p) => p.socketId === socketId);
-  if (playerIndex < 0 || board.players[playerIndex].disconnected) {
-    return false;
-  }
-
-  const hostIndex = board.players.findIndex(
-    (p) => !p.disconnected && p.socketId != null
-  );
-  return hostIndex === playerIndex;
+function isHost(board: BoardState, socketId: string) {
+  return getRoomHostSocketId(board) === socketId;
 }
 
 function getBlockedMoveReason(

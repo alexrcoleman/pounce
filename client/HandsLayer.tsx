@@ -1,4 +1,5 @@
 import { observer } from "mobx-react-lite";
+import AIScanRays from "./AIScanRays";
 import CursorHand from "./CursorHand";
 import { getCardKey, stableObject } from "./CardsLayer";
 import {
@@ -15,6 +16,7 @@ import {
   CARD_WIDTH,
   FIELD_PILE_AREA_SIZE,
   PLAYER_STACK_CARD_GAP,
+  getPlayerLocation,
   getPlayerStackLocation,
 } from "../shared/CardLocations";
 import {
@@ -35,7 +37,7 @@ type CardCursorTarget = {
   location: CardLocation;
 };
 export default observer(function HandsLayer() {
-  const { state } = useClientContext();
+  const { state, settings } = useClientContext();
   const layout = useBoardLayout();
   const hands = state.hands;
   const activePlayerIndex = state.getActivePlayerIndex();
@@ -44,6 +46,7 @@ export default observer(function HandsLayer() {
       ? layout.fullSizePlayerIndices
       : [activePlayerIndex];
   const board = state.board!;
+  const showScanRays = settings.showAIScanRays && state.canShowAIScanRays;
   const cardsWithLocation: CardWithLocation[] = [
     ...board.piles.flatMap<CardWithLocation>((pile, pileIndex) =>
       pile.map((card, index) => {
@@ -187,8 +190,26 @@ export default observer(function HandsLayer() {
       layoutScale,
     };
   };
+  const getScanOrigin = (playerIndex: number): [number, number] | null => {
+    const location = hands[playerIndex]?.location;
+    const cursor = location && getCursorGeometry(location);
+    if (cursor && cursor.layoutScale > 0) return [cursor.centerX, cursor.centerY];
+
+    const playerArea = { type: "player", playerIndex } as const;
+    if (layout.getScale(playerArea) === 0) return null;
+    const [, top] = getPlayerLocation(playerIndex, activePlayerIndex);
+    return layout.mapPoint([16, top + 27], playerArea);
+  };
   return (
     <>
+      {showScanRays && state.aiCenterScans.length > 0 ? (
+        <AIScanRays
+          board={board}
+          scans={state.aiCenterScans}
+          getOrigin={getScanOrigin}
+          animate={settings.useAnimations}
+        />
+      ) : null}
       {hands.map((hand, index) => {
         if (!hand.location || index === activePlayerIndex) {
           return null;
