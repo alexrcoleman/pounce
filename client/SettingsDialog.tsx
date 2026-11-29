@@ -4,7 +4,7 @@ import CloseOutlined from "@ant-design/icons/CloseOutlined";
 import SoundOutlined from "@ant-design/icons/SoundOutlined";
 import { type ReactNode, useEffect, useState } from "react";
 import { observer } from "mobx-react-lite";
-import { Button, Flex, Modal, Select, Slider, Switch } from "antd";
+import { Button, Checkbox, Flex, Modal, Select, Slider, Switch } from "antd";
 import { useClientContext } from "./ClientContext";
 import RoomShare from "./RoomShare";
 import ChevronLeftIcon from "./icons/ChevronLeftIcon";
@@ -379,6 +379,21 @@ export default observer(function SettingsDialog({
                 mode={currentAIMode}
                 onSelectMode={selectAIMode}
               />
+              {currentAIMode !== "fixed" ? (
+                <SettingRow
+                  title="Experimental board vision"
+                  control={
+                    <Checkbox
+                      aria-label="Experimental board vision"
+                      checked={state.roomSettings.aiBoardAttention}
+                      disabled={!canChangeAI || state.roomSettings.simulationMode}
+                      onChange={({ target }) =>
+                        socket?.emit("set_ai_board_attention", { enabled: target.checked })
+                      }
+                    />
+                  }
+                />
+              ) : null}
               <SettingRow
                 title="Simulation mode"
                 control={

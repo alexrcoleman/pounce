@@ -74,11 +74,12 @@ export function observePounceChampionMove(
 }
 
 export function getPounceChampionMove(
-  round: PounceChampionRound, visibleBoard: BoardState, playerIndex: number, roomHands: readonly CursorState[]
+  round: PounceChampionRound, visibleBoard: BoardState, playerIndex: number,
+  roomHands: readonly CursorState[], focusedPiles?: ReadonlySet<number>
 ): Move | undefined {
   const { reviewer } = round;
   const hands = getActiveHands(round.board, roomHands);
-  const board = reviewer.projectObservedBoard?.(visibleBoard, playerIndex, hands) ?? visibleBoard;
+  const board = reviewer.projectObservedBoard?.(visibleBoard, playerIndex, hands, focusedPiles) ?? visibleBoard;
   const candidates = enumerateActionRankingCandidates(board, playerIndex, {
     includeWait: true, includePremove: true, includeFlipDeck: true, ...reviewer.actionOptions, hands,
   });

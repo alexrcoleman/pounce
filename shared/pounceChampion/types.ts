@@ -32,6 +32,11 @@ export type PounceRoomReviewer = {
   reviewDeckRotation?: () => void;
   reviewClock?: (now: number) => void;
   reviewCursorUpdates?: (observation: PounceCursorObservation) => void;
-  projectObservedBoard?: (board: BoardState, seat: number, hands: readonly CursorState[]) => BoardState;
+  projectObservedBoard?: (
+    board: BoardState,
+    seat: number,
+    hands: readonly CursorState[],
+    focusedPiles?: ReadonlySet<number>
+  ) => BoardState;
   actionOptions?: ActionRankingOptions;
 };

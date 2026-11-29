@@ -46,6 +46,7 @@ import {
   setRoomPlayerStuck,
   setRoomFairHandMode,
   setRoomFairHandRotation,
+  setRoomAIBoardAttention,
   setRoomAILevel,
   setRoomAIMode,
   setRoomPaused,
@@ -545,6 +546,13 @@ export default function useLocalGame(name: string | null, peer?: LanPeer) {
         } else if (event === "set_ai_mode") {
           const setAIArgs = args[0] as { mode: unknown };
           if (setRoomAIMode(room, setAIArgs.mode)) {
+            markRoomUpdated();
+            emitUpdate();
+          }
+        } else if (event === "set_ai_board_attention") {
+          if (socketId !== LOCAL_SOCKET_ID) return;
+          const option = args[0] as { enabled?: unknown } | undefined;
+          if (setRoomAIBoardAttention(room, option?.enabled)) {
             markRoomUpdated();
             emitUpdate();
           }

@@ -151,7 +151,7 @@ function indexVisiblePosition(
   for (const pile of board.piles) {
     const top = peek(pile);
     if (!top) {
-      emptyCenters++;
+      if (pile.length === 0) emptyCenters++;
       continue;
     }
     centerCountsBySuit[suits.indexOf(top.suit)]++;

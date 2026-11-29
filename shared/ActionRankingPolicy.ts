@@ -2115,7 +2115,7 @@ function getCenterDistanceToCard(
   for (const pile of board.piles) {
     const topCard = peek(pile);
     if (!topCard) {
-      bestDistance = Math.min(bestDistance, card.value);
+      if (pile.length === 0) bestDistance = Math.min(bestDistance, card.value);
       continue;
     }
     if (topCard.suit !== card.suit || topCard.value >= card.value) {

@@ -37,7 +37,7 @@ export type PendingRoomAction = Omit<RoomAction, "revision">;
 
 export type BoardUpdate = {
   board: BoardState;
-  settings: RoomSettings;
+  settings: Omit<RoomSettings, "aiBoardAttention"> & { aiBoardAttention?: boolean };
   stuckPlayerIndices: number[];
   time: number;
   revision: number;
@@ -106,6 +106,7 @@ export type ClientToServerEvents = {
   ) => void;
   set_ai_level: (args: { speed: number }) => void;
   set_ai_mode: (args: { mode: AIMode }) => void;
+  set_ai_board_attention: (args: { enabled: boolean }) => void;
   restart_game: () => void;
   update_hand: (args: {
     item?: CardState | null;

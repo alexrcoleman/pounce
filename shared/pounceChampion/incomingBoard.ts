@@ -38,8 +38,8 @@ export function createIncomingBoardReviewer(base: PounceRoomReviewer): PounceRoo
         flights[seat] = { witness, upperArrival: time + 1.2 * getPounceMotorMeanMs(geometry) };
       }
     },
-    projectObservedBoard(board, seat, hands) {
-      const current = base.projectObservedBoard?.(board, seat, hands) ?? board;
+    projectObservedBoard(board, seat, hands, focusedPiles) {
+      const current = base.projectObservedBoard?.(board, seat, hands, focusedPiles) ?? board;
       priorBoards[seat] = undefined;
       if (!supportsPounceChampion(board) || hands[seat]?.item) return current;
       const actor = current.players[seat];
@@ -53,6 +53,7 @@ export function createIncomingBoardReviewer(base: PounceRoomReviewer): PounceRoo
         if (!flight || rival === seat || board.players[rival]?.isSpectating ||
           flight.upperArrival - now > maxRemaining || now - flight.upperArrival > 80) continue;
         const { witness } = flight;
+        if (focusedPiles && !focusedPiles.has(witness.dest)) continue;
         if (!cardEquals(hands[rival]?.item, witness.card) || !cursorLocationsEqual(hands[rival]?.location, witness.prior) ||
           !cardEquals(peek(projected.piles[witness.dest]), witness.prior)) continue;
         const pile = projected.piles[witness.dest];

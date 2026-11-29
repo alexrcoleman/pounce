@@ -174,6 +174,22 @@ withDeterministicTiming(() => {
   assert(projected);
   assert.deepEqual(peek(projected.piles[0]), four);
   assert.deepEqual(peek(projected.piles[1]), spadeSeven);
+
+  const focus = new Set([0]);
+  const unfocusedFlight = round.reviewer.projectObservedBoard?.(room.aiBoard, 0, room.hands, focus);
+  assert(unfocusedFlight);
+  assert.deepEqual(peek(unfocusedFlight.piles[1]), spadeSix);
+
+  const releaseAt = start + heartArrival + 1;
+  const releasedHands = room.hands.slice();
+  releasedHands[2] = { location: card("clubs", 13, 2) };
+  round.reviewer.reviewCursorUpdates?.({ board: room.aiBoard, hands: releasedHands, changedSeats: [2], time: releaseAt });
+  round.reviewer.reviewClock?.(releaseAt);
+  const unfocusedRelease = round.reviewer.projectObservedBoard?.(room.aiBoard, 0, releasedHands, focus);
+  const focusedRelease = round.reviewer.projectObservedBoard?.(room.aiBoard, 0, releasedHands, new Set([1]));
+  assert(unfocusedRelease && focusedRelease);
+  assert.deepEqual(peek(unfocusedRelease.piles[1]), spadeSix);
+  assert.deepEqual(peek(focusedRelease.piles[1]), spadeSeven);
 }
 
 {

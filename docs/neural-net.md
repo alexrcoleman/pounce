@@ -20,6 +20,18 @@ public cursor events, and the results of native moves. The policy combines
 the format-aware scorer, fitted tactical and strategic readouts, and a scoped
 PPO checkpoint. Its assets are in `shared/models/pounceChampion/`.
 
+In timed games, the room host can enable **Experimental board vision** for
+trained seats. Those bots remember the center pile tops they have read. A new
+Ace marks its slot occupied until they pay for a look. Delayed, coarse motion
+cues carry no rank or suit. A separate learned policy chooses between acting
+immediately and scanning one pile, a quadrant, or the full center. It considers
+Pounce lanes and tableau plays that can free a Pounce landing spot. The room
+keeps the usual drag speed and shortens the pause after an action to offset some
+of the scan time. The game checks each play against the actual board.
+
+Run `node -r ts-node/register/transpile-only scripts/trainCenterScanPolicy.ts`
+to refit the vision policy on timed rollouts with the current card-playing AI.
+
 Other formats and fast simulation use the legacy checkpoint at
 `shared/models/pounce-action-ranking-cursor-champion.json`. An explicit
 `POUNCE_NEURAL_AI_MODEL` server override uses the supplied model.

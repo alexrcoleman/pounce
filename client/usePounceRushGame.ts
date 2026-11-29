@@ -882,6 +882,7 @@ function applyBoardUpdate(
       settings: {
         aiSpeed: DEFAULT_AI_LEVEL,
         aiMode: "fixed",
+        aiBoardAttention: false,
         fairHandMode: "off",
         fairHandRotation: false,
         simulationMode: false,

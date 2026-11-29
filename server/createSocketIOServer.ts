@@ -38,6 +38,7 @@ import {
   setRoomPlayerStuck,
   setRoomFairHandMode,
   setRoomFairHandRotation,
+  setRoomAIBoardAttention,
   setRoomAILevel,
   setRoomAIMode,
   setRoomPaused,
@@ -592,6 +593,16 @@ export default function createSocketIOServer() {
       if (setRoomAIMode(room, args.mode)) {
         markRoomUpdated(user.currentRoom);
         broadcastUpdate(user.currentRoom);
+      }
+    });
+    socket.on("set_ai_board_attention", (args) => {
+      const roomId = user.currentRoom;
+      if (roomId == null) return;
+      const room = getRoom(roomId);
+      if (!room || !isHost(room.board, socket.id)) return;
+      if (setRoomAIBoardAttention(room, args?.enabled)) {
+        markRoomUpdated(roomId);
+        broadcastUpdate(roomId);
       }
     });
     socket.on("disconnecting", () => {

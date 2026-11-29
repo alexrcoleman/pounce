@@ -70,6 +70,21 @@ const cycleMove: Move = { type: "cycle" };
   assertDeckState(state.board, 3, 3);
 }
 
+{
+  const { board, settings } = createTestRoomBoard();
+  const state = createConnectedState(board, settings);
+  const { aiBoardAttention, ...olderSettings } = settings;
+  assert.equal(aiBoardAttention, false);
+  assert.equal(state.roomSettings.aiBoardAttention, false);
+
+  const update = { board, stuckPlayerIndices: [], time: 1000 };
+  state.onUpdate({ ...update, settings: { ...settings, aiBoardAttention: true }, revision: 1 });
+  assert.equal(state.roomSettings.aiBoardAttention, true);
+
+  state.onUpdate({ ...update, settings: olderSettings, revision: 2 });
+  assert.equal(state.roomSettings.aiBoardAttention, false);
+}
+
 function createConnectedState(
   board: BoardState,
   settings: ReturnType<typeof createRoomState>["settings"]

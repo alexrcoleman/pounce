@@ -30,6 +30,7 @@ export type RoomSettings = {
   /** @deprecated Prefer fairHandMode. Kept for older clients. */
   fairHandRotation: boolean;
   aiMode: AIMode;
+  aiBoardAttention: boolean;
   /** User-visible AI level. Fixed presets are 3, 5, and 7. */
   aiSpeed: number;
   simulationMode: boolean;
@@ -87,6 +88,7 @@ export function createRoomState(playerCount: number): RoomState {
       fairHandMode: "off",
       fairHandRotation: false,
       aiMode: "fixed",
+      aiBoardAttention: false,
       aiSpeed: DEFAULT_AI_LEVEL,
       simulationMode: false,
     },

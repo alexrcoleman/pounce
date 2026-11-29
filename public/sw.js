@@ -1,4 +1,4 @@
-const CACHE_NAME = "pounce-offline-v19";
+const CACHE_NAME = "pounce-offline-v20";
 const GAME_ASSET_MANIFEST_URL = "/game-assets.json";
 const OFFLINE_PAGES = ["/", "/offline", "/lan"];
 const APP_SHELL = [...OFFLINE_PAGES, GAME_ASSET_MANIFEST_URL];
