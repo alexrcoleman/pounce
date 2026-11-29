@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { getAISpeedMultiplier, MAX_AI_LEVEL } from "../AIDifficulty";
+import { DEFAULT_AI_LEVEL, getAISpeedMultiplier, MAX_AI_LEVEL } from "../AIDifficulty";
 import { peek } from "../CardUtils";
 import deepClone from "../deepClone";
-import type { CardState } from "../GameUtils";
+import { addPlayer, type CardState } from "../GameUtils";
 import { executeMove } from "../MoveHandler";
-import { resetRoomHandAfterCenterPlay, tickRoom } from "../RoomLogic";
+import { getReactionDelay, resetRoomHandAfterCenterPlay, tickRoom, updateRoomHand } from "../RoomLogic";
 import { createRoomState, type RoomState } from "../RoomState";
 import { getPounceActionMotorGeometry, getPounceMotorMeanMs } from "./motor";
 import { observePounceChampionHands, preparePounceChampionRound } from "./roomPolicy";
@@ -14,6 +14,65 @@ const four = card("hearts", 4, 1);
 const five = card("hearts", 5, 1);
 const six = card("hearts", 6, 0);
 const predecessor = { type: "c2c", source: { type: "deck" }, dest: 0 } as const;
+
+for (const withSpectator of [false, true]) {
+  withDeterministicTiming(() => {
+    const room = createFixture(3);
+    const { board } = room;
+    const pounceFour = card("diamonds", 4, 0);
+    const wasteFour = card("diamonds", 4, 2);
+    const two = card("diamonds", 2, 1);
+    const three = card("diamonds", 3, 1);
+    board.piles[0] = [two];
+    board.players[1].flippedDeck = [three];
+    board.players[2].socketId = null;
+    board.players[2].flippedDeck = [wasteFour];
+    board.players[0].pounceDeck = [card("clubs", 13, 0), pounceFour];
+    for (const seat of [0, 2]) {
+      board.players[seat].stacks = [
+        [card("spades", 6, seat)], [card("spades", 8, seat)],
+        [card("spades", 10, seat)], [card("spades", 12, seat)],
+      ];
+      board.players[seat].deck = [card("hearts", 10, seat)];
+    }
+    room.aiSpeed = getAISpeedMultiplier(DEFAULT_AI_LEVEL);
+    room.hands = [];
+    room.aiBoard = deepClone(board);
+
+    const hoverAt = Date.now();
+    const round = preparePounceChampionRound(room, hoverAt, true);
+    assert(round);
+    if (withSpectator) {
+      const spectator = addPlayer(board, "spectator-socket", "Spectator");
+      assert(board.players[spectator].isSpectating);
+      room.aiBoard = deepClone(board);
+      assert.equal(preparePounceChampionRound(room, hoverAt, true), round);
+    }
+    assert(updateRoomHand(room, 1, { item: three, location: two }));
+    tickRoom(room, hoverAt);
+    assert.deepEqual(room.hands[0].item, pounceFour);
+    assert.deepEqual(room.hands[2].item, wasteFour);
+    assert.deepEqual(board.piles[0], [two]);
+    assert(round.memory[0]?.length && round.memory[2]?.length);
+
+    const dropAt = hoverAt + 1;
+    assert(executeMove(board, 1, predecessor, undefined, dropAt)?.boardChanged);
+    resetRoomHandAfterCenterPlay(room, 1, predecessor);
+    for (let attempt = 0; attempt < 12 && board.piles[0].length < 3; attempt++) {
+      const next = Math.min(room.aiCooldowns[0], room.aiCooldowns[2]);
+      if (next >= dropAt + getReactionDelay(room)) room.aiBoard = deepClone(board);
+      tickRoom(room, next);
+    }
+    assert.deepEqual(board.piles[0].slice(0, 2), [two, three]);
+    assert.equal(board.piles[0].length, 3);
+    const winner = peek(board.piles[0]);
+    assert.equal(winner?.value, 4);
+    assert.equal(winner?.suit, "diamonds");
+    assert(winner.player === 0 || winner.player === 2);
+  });
+}
+
+assert.equal(preparePounceChampionRound(createFixture(2), start, true), undefined);
 
 withDeterministicTiming(() => {
   const room = stagedRoom();
@@ -122,8 +181,8 @@ function stagedRoom(): RoomState {
   return room;
 }
 
-function createFixture(): RoomState {
-  const room = createRoomState(4);
+function createFixture(playerCount = 4): RoomState {
+  const room = createRoomState(playerCount);
   const { board } = room;
   board.isActive = true;
   board.isDealt = true;
@@ -140,10 +199,10 @@ function createFixture(): RoomState {
   board.players[1].flippedDeck = [five];
   board.piles[0] = [four];
   board.pileLocs[0] = [0.5, 0.5, 0];
-  room.hands = [{}, { item: five, location: four }, {}, {}];
+  room.hands = board.players.map((_, seat) => seat === 1 ? { item: five, location: four } : {});
   room.settings.aiMode = "trained";
   room.aiSpeed = getAISpeedMultiplier(MAX_AI_LEVEL);
-  room.aiCooldowns = [start, start, start, start];
+  room.aiCooldowns = board.players.map(() => start);
   room.aiBoard = deepClone(board);
   return room;
 }

@@ -3,6 +3,7 @@ import { NeuralActionRankingPolicy, type NeuralActionRankingModel } from "../Neu
 import championModel from "../models/pounceChampion/strategy-format-candidate.json";
 import scopedCheckpoint from "../models/pounceChampion/pounce-gpu-ppo-wide-terminal-v1.json";
 import { createCenterDeadlineReviewer } from "./centerDeadline";
+import { supportsPounceChampion } from "./format";
 import { createDelayedOutcomeReviewer, createObservedDeadlineReviewer } from "./foundation";
 import { createIncomingBoardReviewer } from "./incomingBoard";
 import { createParallelLanesReviewer } from "./parallelLanes";
@@ -35,7 +36,7 @@ function createScopedPpoReviewer(base: PounceRoomReviewer): PounceRoomReviewer {
     ...base,
     reviewDecision(decision) {
       const scores = decision.scores.slice();
-      const inScope = decision.board.players.filter((player) => !player.isSpectating).length === 4;
+      const inScope = supportsPounceChampion(decision.board);
       const updated = inScope && isEarlyStall(decision)
         ? { ...decision, scores: scorePouncePpoReference(scoped, decision) }
         : decision;

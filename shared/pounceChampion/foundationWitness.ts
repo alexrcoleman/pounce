@@ -3,6 +3,7 @@ import { getCurrentAIDragMove } from "../ComputerV1";
 import { isCardCursorLocation, type BoardState, type CardState } from "../GameUtils";
 import type { Move } from "../MoveHandler";
 import { getPouncePublicMoveCard } from "../PouncePublicAfterstate";
+import { supportsPounceChampion } from "./format";
 import { getPounceActionMotorGeometry, getPounceMotorMeanMs } from "./motor";
 import type { PounceCursorObservation, PounceRoomReviewer } from "./types";
 
@@ -18,14 +19,14 @@ export type PounceCompletedDragWitness = {
 };
 
 export function observePounceHeldBank({ board, hands }: Pick<Decision, "board" | "hands">, rival: number, now: number): PounceCompletedDragWitness | undefined {
+  const actor = board.players[rival];
   const hand = hands[rival];
   const card = hand?.item;
-  if (!card || card.value === 1 || card.value === 13 || (hand.items?.length ?? 0) > 1) return;
+  if (!actor || actor.isSpectating || !card || card.value === 1 || card.value === 13 || (hand.items?.length ?? 0) > 1) return;
   const move = getCurrentAIDragMove(board, rival, hand);
   if (move?.type !== "c2c") return;
   const prior = peek(board.piles[move.dest]);
   if (!prior || !canPlayOnCenterPile(board.piles[move.dest], card)) return;
-  const actor = board.players[rival];
   if (move.source.type === "pounce" && actor.pounceDeck.length === 1) return;
   return { at: now, dest: move.dest, card, prior, source: move.source.type };
 }
@@ -36,7 +37,8 @@ export function readPounceHeldBankRelease(
   witness: PounceCompletedDragWitness,
   now: number,
 ): boolean {
-  if ((seat !== undefined && (hands[seat]?.items?.length ?? 0) > 1) || now - witness.at > 1_025) return false;
+  if (board.players[rival]?.isSpectating || (seat !== undefined && (hands[seat]?.items?.length ?? 0) > 1) ||
+    now - witness.at > 1_025) return false;
   const location = hands[rival]?.location;
   if (hands[rival]?.item || !isCardCursorLocation(location) || location.player !== rival || cardEquals(location, witness.card)) return false;
   return cardEquals(peek(board.piles[witness.dest]), witness.prior);
@@ -65,7 +67,7 @@ export function createPounceCursorReleaseHistory() {
     releases,
     observe(observation: PounceCursorObservation) {
       const { board, time, changedSeats } = observation;
-      if (board.players.length !== 4 || board.players.some(({ isSpectating }) => isSpectating)) return;
+      if (!supportsPounceChampion(board)) return;
       for (const rival of changedSeats) {
         const past = held[rival];
         if (past && readPounceHeldBankRelease(observation, rival, past, time)) releases[rival] = { witness: past, releasedAt: time };

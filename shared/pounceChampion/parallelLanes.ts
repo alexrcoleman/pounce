@@ -2,6 +2,7 @@ import { canPlayOnCenterPile, cardEquals, peek } from "../CardUtils";
 import type { BoardState, CardState, CursorState } from "../GameUtils";
 import type { Move } from "../MoveHandler";
 import { createPouncePublicBoard, getPouncePublicMoveCard, projectPouncePublicPosition } from "../PouncePublicAfterstate";
+import { supportsPounceChampion } from "./format";
 import { getPounceActionMotorGeometry, getPounceMotorMeanMs, getPounceMotorRecoveryMs } from "./motor";
 import type { ActionRankingDecisionReviewer, PounceRoomReviewer } from "./types";
 import { bestIndex, prefer } from "./upperPolicyUtils";
@@ -34,13 +35,13 @@ function raceShare(lead: number) {
   return Math.max(.04, Math.min(.96, .5 + lead / 900));
 }
 
-function opportunityValue(board: BoardState, next: Source[], seat: number, firstBankMs: number) {
+function opportunityValue(board: BoardState, next: Source[], seat: number, firstBankMs: number, rivalCount: number) {
   const entries = next.flatMap((entry) => {
     const best = Math.min(...board.piles.flatMap((pile, dest) => canPlayOnCenterPile(pile, entry.card) ? [arrival(board, entry, dest)] : []));
     if (!Number.isFinite(best)) return [];
     const own = entry.seat === seat;
     const delay = own ? recovery : entry.source.type === "pounce" ? 200 : 350;
-    return [{ time: best + delay, value: (entry.source.type === "pounce" ? 3 : 1) * (own ? 1 : -1 / 3) }];
+    return [{ time: best + delay, value: (entry.source.type === "pounce" ? 3 : 1) * (own ? 1 : -1 / rivalCount) }];
   }).sort((a, b) => a.time - b.time);
   const [first, other] = entries;
   if (!first) return 0;
@@ -66,7 +67,7 @@ function bestLane(decision: Decision, ranking: readonly number[], index: number)
   const options = candidates.flatMap(({ move }, offset) => move.type === "c2c" && Number.isFinite(ranking[offset]) &&
     cardEquals(getPouncePublicMoveCard(board.players[seat], move), card) ? [{ index: offset, move }] : []);
   if (options.length < 2) return;
-  const rivals = board.players.map((_, rival) => rival).filter((rival) => rival !== seat);
+  const rivals = board.players.flatMap(({ isSpectating }, rival) => rival !== seat && !isSpectating ? [rival] : []);
   const same = rivals.flatMap((rival) => visibleSources(board, rival, card.suit, card.value, hands[rival]));
   const following = rivals.flatMap((rival) => visibleSources(board, rival, card.suit, card.value + 1, hands[rival]));
   const masked = createPouncePublicBoard(board);
@@ -83,7 +84,7 @@ function bestLane(decision: Decision, ranking: readonly number[], index: number)
     const after = projectPouncePublicPosition(masked, seat, move);
     if (!after) return { index, value: -Infinity };
     const own = visibleSources(after, seat, card.suit, card.value + 1, nextHand(after, seat, move.source));
-    return { index, value: bankValue + win * opportunityValue(after, [...own, ...following], seat, bankMs) };
+    return { index, value: bankValue + win * opportunityValue(after, [...own, ...following], seat, bankMs, rivals.length) };
   };
   const reference = estimate({ index, move: current });
   const winner = options.map(estimate).reduce((best, alternative) => alternative.value > best.value ? alternative : best, reference);
@@ -99,7 +100,7 @@ export function createParallelLanesReviewer(base: PounceRoomReviewer): PounceRoo
     reviewDecision(decision) {
       const ordinary = base.reviewDecision(decision), ranking = ordinary ?? decision.scores;
       const { board, playerIndex: seat, hands } = decision;
-      if (board.players.length !== 4 || board.players.some(({ isSpectating }) => isSpectating) || hands[seat]?.item || pending[seat]) return ordinary;
+      if (!supportsPounceChampion(board) || hands[seat]?.item || pending[seat]) return ordinary;
       const alternative = bestLane(decision, ranking, bestIndex(ranking));
       if (alternative === undefined) return ordinary;
       pending[seat] = true;

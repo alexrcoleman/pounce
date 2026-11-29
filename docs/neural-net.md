@@ -14,7 +14,7 @@ Room settings expose three AI modes:
 - `Hybrid`: the first AI player uses the neural policy and remaining AI players
   use fixed AIs, which makes side-by-side comparison easier.
 
-Timed rooms with four active players use the bundled champion for trained
+Timed rooms with three or four active players use the bundled champion for trained
 seats. The room loop feeds its per-round policy delayed foundation views,
 public cursor events, and the results of native moves. The policy combines
 the format-aware scorer, fitted tactical and strategic readouts, and a scoped

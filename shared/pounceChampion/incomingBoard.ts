@@ -3,6 +3,7 @@ import { cursorLocationsEqual, type BoardState, type CardState } from "../GameUt
 import { hasDirectPounceUnload } from "../PounceActionAdvantage";
 import { seesIncomingPredecessor } from "../PounceIncomingPremove";
 import { getPouncePublicMoveCard } from "../PouncePublicAfterstate";
+import { supportsPounceChampion } from "./format";
 import { observePounceHeldBank, projectPounceCompletedDrag, type PounceCompletedDragWitness } from "./foundation";
 import { getPounceActionMotorGeometry, getPounceMotorMeanMs } from "./motor";
 import type { PounceRoomReviewer } from "./types";
@@ -23,7 +24,7 @@ export function createIncomingBoardReviewer(base: PounceRoomReviewer): PounceRoo
     reviewCursorUpdates(observation) {
       base.reviewCursorUpdates?.(observation);
       const { board, time, changedSeats } = observation;
-      if (board.players.length !== 4 || board.players.some(({ isSpectating }) => isSpectating)) return;
+      if (!supportsPounceChampion(board)) return;
       for (const seat of changedSeats) {
         flights[seat] = undefined;
         const witness = observePounceHeldBank(observation, seat, time);
@@ -40,7 +41,7 @@ export function createIncomingBoardReviewer(base: PounceRoomReviewer): PounceRoo
     projectObservedBoard(board, seat, hands) {
       const current = base.projectObservedBoard?.(board, seat, hands) ?? board;
       priorBoards[seat] = undefined;
-      if (board.players.length !== 4 || board.players.some(({ isSpectating }) => isSpectating) || hands[seat]?.item) return current;
+      if (!supportsPounceChampion(board) || hands[seat]?.item) return current;
       const actor = current.players[seat];
       const pounce = peek(actor.pounceDeck);
       const ordinaryCards = [peek(actor.flippedDeck), ...actor.stacks.map(peek)];
@@ -49,7 +50,8 @@ export function createIncomingBoardReviewer(base: PounceRoomReviewer): PounceRoo
       let projected = current;
       for (let rival = 0; rival < flights.length; rival++) {
         const flight = flights[rival];
-        if (!flight || rival === seat || flight.upperArrival - now > maxRemaining || now - flight.upperArrival > 80) continue;
+        if (!flight || rival === seat || board.players[rival]?.isSpectating ||
+          flight.upperArrival - now > maxRemaining || now - flight.upperArrival > 80) continue;
         const { witness } = flight;
         if (!cardEquals(hands[rival]?.item, witness.card) || !cursorLocationsEqual(hands[rival]?.location, witness.prior) ||
           !cardEquals(peek(projected.piles[witness.dest]), witness.prior)) continue;

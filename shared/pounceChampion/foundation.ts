@@ -1,4 +1,5 @@
 import { cardEquals, peek } from "../CardUtils";
+import { supportsPounceChampion } from "./format";
 import { createDeadlineBankReviewer } from "./foundationDeadline";
 import { createCompletedDragReviewer } from "./foundationFollow";
 import { createPounceCursorReleaseHistory, projectPounceCompletedDrag, restorePounceFocusedPrior } from "./foundationWitness";
@@ -19,11 +20,11 @@ function createObservedFoundationsReviewer(): PounceRoomReviewer {
     },
     reviewCursorUpdates: history.observe,
     projectObservedBoard(board, seat) {
-      if (board.players.length !== 4 || board.players.some(({ isSpectating }) => isSpectating)) return board;
+      if (!supportsPounceChampion(board)) return board;
       let projected = board;
       for (let rival = 0; rival < history.releases.length; rival++) {
         const release = history.releases[rival];
-        if (!release || rival === seat || now - release.releasedAt > 600) continue;
+        if (!release || rival === seat || board.players[rival]?.isSpectating || now - release.releasedAt > 600) continue;
         const { witness } = release;
         const prior = peek(projected.piles[witness.dest]);
         const oldView = cardEquals(prior, witness.prior) ? projected : restorePounceFocusedPrior(projected, witness);

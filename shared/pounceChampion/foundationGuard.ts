@@ -9,6 +9,7 @@ import {
 import { createPounceConnectorPolicy } from "../PounceConnectorPolicy";
 import { reviewIncomingPremove } from "../PounceIncomingPremove";
 import { getLateCenterRaces } from "../PouncePlanner";
+import { supportsPounceChampion } from "./format";
 import incomingModel from "../models/pounceChampion/pounce-incoming-advantage-model-1.json";
 import outcomeModel from "../models/pounceChampion/pounce-whole-round-delayed-tuner-weights.json";
 import type { PounceRoomReviewer } from "./types";
@@ -70,7 +71,7 @@ export function createDelayedOutcomeReviewer(side: "candidate" | "baseline"): Po
     ...actual,
     reviewDecision(decision) {
       const { board, candidates, scores, hands, playerIndex } = decision;
-      if (board.players.filter((player) => !player.isSpectating).length !== 4) return actual.reviewDecision(decision);
+      if (!supportsPounceChampion(board)) return actual.reviewDecision(decision);
       const visited = track(decision);
       const ordinary = actual.reviewDecision(decision);
       if (ordinary?.some((score, index) => Number.isFinite(score) && score > scores[index])) return ordinary;

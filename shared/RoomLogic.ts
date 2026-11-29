@@ -166,7 +166,7 @@ export function tickRoom(room: RoomState, now = Date.now()): RoomTickResult {
       }
       const currentDragMove = getCurrentAIDragMove(board, index, hand);
       const visibleBoard = getVisibleBoard(room, index, now);
-      const championSeat = champion && getAIPlayerResolvedMode(board, index, room.settings.aiMode) === "trained"
+      const championSeat = champion && !player.isSpectating && getAIPlayerResolvedMode(board, index, room.settings.aiMode) === "trained"
         ? champion : undefined;
       const move =
         currentDragMove ??
