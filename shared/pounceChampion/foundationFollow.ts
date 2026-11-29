@@ -7,6 +7,7 @@ import {
 import { cardEquals, peek } from "../CardUtils";
 import { hasDirectPounceUnload } from "../PounceActionAdvantage";
 import { getPouncePublicMoveCard } from "../PouncePublicAfterstate";
+import { supportsPounceChampion } from "./format";
 import { createDelayedOutcomeReviewer } from "./foundationGuard";
 import {
   getCompletedDragFollowups,
@@ -40,7 +41,7 @@ export function createCompletedDragReviewer(): PounceRoomReviewer {
       const tactical = tactics.reviewDecision(decision);
       const ranked = usual ?? decision.scores;
       const { board, playerIndex: seat, candidates, hands } = decision;
-      if (board.players.length !== 4 || board.players.some(({ isSpectating }) => isSpectating)) return usual;
+      if (!supportsPounceChampion(board)) return usual;
       const past = observations[seat] ?? (observations[seat] = []);
       const releases = board.players.flatMap((_, rival) => {
         if (rival === seat) return [];

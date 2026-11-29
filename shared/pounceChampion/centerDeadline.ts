@@ -3,6 +3,7 @@ import { canPlayOnCenterPile, cardEquals, peek } from "../CardUtils";
 import type { CardState } from "../GameUtils";
 import { resolveAIMoveForBoard, type Move } from "../MoveHandler";
 import { createPouncePublicBoard, getPouncePublicMoveCard, projectPouncePublicPosition } from "../PouncePublicAfterstate";
+import { supportsPounceChampion } from "./format";
 import { getPounceActionMotorGeometry, getPounceMotorMeanMs, getPounceMotorRecoveryMs } from "./motor";
 import type { ActionRankingDecisionReviewer, PounceRoomReviewer } from "./types";
 import { bestIndex, prefer } from "./upperPolicyUtils";
@@ -12,6 +13,7 @@ type Decision = Parameters<ActionRankingDecisionReviewer>[0];
 type Bank = Extract<Move, { type: "c2c" }>;
 type CenterOffer = { index: number; move: Bank; key: string; card: CardState; pounce: CardState; unload: Bank; features: number[] };
 type Carry = { offer: CenterOffer; started: number; requests: number };
+type Seat = { seen: Set<string>; starts: number; approaching: boolean; carry?: Carry };
 const centerDeadlineSettings = { maxBankMs: 1000, allowedRivalLeadMs: 180, maxCarryMs: 1800, maxCarries: 3,
   maxRequests: 4, peakChainRank: 6, latestRaceRank: 10 };
 const centerDeadlineFields = ["race", "rank", "waste", "bankMs", "oppositionMs", "pounceMs", "noBackup", "empties", "pounceCount",
@@ -109,10 +111,11 @@ function proposal(decision: Decision, ranks: readonly number[]) {
 }
 
 export function createCenterDeadlineReviewer(incumbent: PounceRoomReviewer, tactics: PounceRoomReviewer): PounceRoomReviewer {
-  const seats = Array.from({ length: 4 }, () => ({
-    seen: new Set<string>(), starts: 0, approaching: false, carry: undefined as Carry | undefined,
-  }));
+  const seats: Seat[] = [];
   let now = 0;
+  function getSeat(seat: number): Seat {
+    return seats[seat] ??= { seen: new Set(), starts: 0, approaching: false };
+  }
   function cancel(seat: number) {
     seats[seat].carry = undefined;
   }
@@ -122,8 +125,8 @@ export function createCenterDeadlineReviewer(incumbent: PounceRoomReviewer, tact
     reviewDecision(decision) {
       const { board, playerIndex: seat, hands, scores, candidates } = decision;
       const usual = incumbent.reviewDecision(decision), ranks = usual ?? scores;
-      const state = seats[seat];
-      if (board.players.length !== 4 || !state || board.players.some(({ isSpectating }) => isSpectating)) return usual;
+      if (!supportsPounceChampion(board)) return usual;
+      const state = getSeat(seat);
       if (candidates.length > scores.length) { cancel(seat); return usual; }
       const tactical = tactics.reviewDecision(decision), top = candidates[bestIndex(ranks)], actor = board.players[seat];
       if (!top || top.endsRound || top.move.type === "premove" || tactical?.some((score, i) => Number.isFinite(score) && score > scores[i])) {
@@ -154,8 +157,7 @@ export function createCenterDeadlineReviewer(incumbent: PounceRoomReviewer, tact
     reviewMove(event) {
       incumbent.reviewMove?.(event); tactics.reviewMove?.(event);
       const { board, playerIndex: seat, move, result } = event;
-      const state = seats[seat];
-      if (!state) return;
+      const state = getSeat(seat);
       state.approaching = Boolean(result?.cursorMove && !result.cursorMoveItem && !result.cursorMoveItems?.length && move.type !== "cycle");
       const offer = state.carry?.offer;
       if (!offer) return;

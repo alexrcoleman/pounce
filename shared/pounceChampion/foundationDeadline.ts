@@ -4,6 +4,7 @@ import type { CardState } from "../GameUtils";
 import { resolveAIMoveForBoard, type Move } from "../MoveHandler";
 import { createPouncePublicBoard, getPouncePublicMoveCard, projectPouncePublicPosition } from "../PouncePublicAfterstate";
 import checkpoint from "../models/pounceChampion/pounce-deadline-bank-fit-v1.json";
+import { supportsPounceChampion } from "./format";
 import { createDelayedOutcomeReviewer } from "./foundationGuard";
 import { getPounceActionMotorGeometry, getPounceMotorMeanMs, getPounceMotorRecoveryMs } from "./motor";
 import type { PounceRoomReviewer } from "./types";
@@ -101,8 +102,11 @@ function shouldBank(offer: DeadlineOffer): boolean {
 
 export function createDeadlineBankReviewer(incumbent: PounceRoomReviewer): PounceRoomReviewer {
   const tactics = createDelayedOutcomeReviewer("baseline");
-  const seats: Seat[] = Array.from({ length: 4 }, () => ({ approaching: false, seen: new Set(), attempts: 0 }));
+  const seats: Seat[] = [];
   let now = 0;
+  function getSeat(seat: number): Seat {
+    return seats[seat] ??= { approaching: false, seen: new Set(), attempts: 0 };
+  }
   return {
     ...incumbent,
     reviewClock(time) { now = time; incumbent.reviewClock?.(time); },
@@ -111,8 +115,8 @@ export function createDeadlineBankReviewer(incumbent: PounceRoomReviewer): Pounc
       const usual = incumbent.reviewDecision(decision);
       const ranking = usual ?? scores;
       const tactical = tactics.reviewDecision(decision);
-      if (board.players.length !== 4 || !seats[seat]) return usual;
-      const state = seats[seat];
+      if (!supportsPounceChampion(board)) return usual;
+      const state = getSeat(seat);
       const expected = candidates[bestIndex(ranking)];
       if (!expected || expected.endsRound || expected.move.type === "premove" ||
         (expected.move.type === "c2c" && expected.move.source.type === "pounce") ||
@@ -150,8 +154,7 @@ export function createDeadlineBankReviewer(incumbent: PounceRoomReviewer): Pounc
       incumbent.reviewMove?.(event);
       tactics.reviewMove?.(event);
       const { playerIndex: seat, move, result } = event;
-      const state = seats[seat];
-      if (!state) return;
+      const state = getSeat(seat);
       state.approaching = Boolean(result?.cursorMove && !result.cursorMoveItem && !result.cursorMoveItems?.length && move.type !== "cycle");
       if (!result?.cursorMove || result.boardChanged) state.carry = undefined;
     },

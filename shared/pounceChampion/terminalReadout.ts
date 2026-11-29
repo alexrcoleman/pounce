@@ -3,6 +3,7 @@ import { allowsVisibleLaneOverride, createPounceLaneLayoutTracker, hasDirectPoun
 import { resolveAIMoveForBoard } from "../MoveHandler";
 import { getPouncePublicMoveCard, isPouncePublicMove } from "../PouncePublicAfterstate";
 import checkpoint from "../models/pounceChampion/pounce-parallel-paired-population-v1-weights.json";
+import { supportsPounceChampion } from "./format";
 import type { PounceRoomReviewer } from "./types";
 import { bestIndex, prefer } from "./upperPolicyUtils";
 
@@ -46,7 +47,7 @@ export function createTerminalReadoutReviewer(base: PounceRoomReviewer, tactics:
       const tactical = tactics.reviewDecision(decision);
       const { board, candidates, playerIndex: seat, hands, scores } = decision;
       const visited = track(decision);
-      if (board.players.filter((player) => !player.isSpectating).length !== 4 || candidates.length < 2 ||
+      if (!supportsPounceChampion(board) || candidates.length < 2 ||
           hands[seat]?.item || hasDirectPounceUnload(candidates) ||
           tactical?.some((value, index) => Number.isFinite(value) && value > scores[index])) return ordinary;
       const ranked = ordinary ?? scores;

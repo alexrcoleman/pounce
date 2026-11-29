@@ -5,6 +5,7 @@ import type { Move, MoveResult } from "../MoveHandler";
 import { createPouncePublicBoard } from "../PouncePublicAfterstate";
 import { getAIPlayerResolvedMode, type RoomState } from "../RoomState";
 import { createPounceChampionReviewer, getPounceChampionScorer } from "./champion";
+import { supportsPounceChampion } from "./format";
 import type { PounceRoomReviewer } from "./types";
 
 const trainingSpeed = getAISpeedMultiplier(MAX_AI_LEVEL);
@@ -24,9 +25,9 @@ export type PounceChampionRound = {
 export function preparePounceChampionRound(room: RoomState, now: number, enabled: boolean) {
   const { board, settings } = room;
   if (!enabled || settings.simulationMode || settings.aiMode === "fixed" || !board.isActive ||
-      !board.isDealt || board.roundStartsAt != null || isGameOver(board) || board.players.length !== 4 ||
-      board.players.some(({ isSpectating }) => isSpectating) ||
-      !board.players.some((player, seat) => player.socketId == null && getAIPlayerResolvedMode(board, seat, settings.aiMode) === "trained")) {
+      !board.isDealt || board.roundStartsAt != null || isGameOver(board) || !supportsPounceChampion(board) ||
+      !board.players.some((player, seat) => !player.isSpectating && player.socketId == null &&
+        getAIPlayerResolvedMode(board, seat, settings.aiMode) === "trained")) {
     rounds.delete(room);
     return;
   }
@@ -55,7 +56,7 @@ export function observePounceChampionHands(round: PounceChampionRound, room: Roo
   round.reviewer.reviewCursorUpdates?.({
     time: getPolicyTime(round, now),
     board: createPouncePublicBoard(room.aiBoard),
-    hands: room.hands,
+    hands: getActiveHands(round.board, room.hands),
     changedSeats,
   });
 }
@@ -81,9 +82,10 @@ export function observePounceChampionMove(
 }
 
 export function getPounceChampionMove(
-  round: PounceChampionRound, visibleBoard: BoardState, playerIndex: number, hands: readonly CursorState[]
+  round: PounceChampionRound, visibleBoard: BoardState, playerIndex: number, roomHands: readonly CursorState[]
 ): Move | undefined {
   const { reviewer } = round;
+  const hands = getActiveHands(round.board, roomHands);
   const board = reviewer.projectObservedBoard?.(visibleBoard, playerIndex, hands) ?? visibleBoard;
   const candidates = enumerateActionRankingCandidates(board, playerIndex, {
     includeWait: true, includePremove: true, includeFlipDeck: true, ...reviewer.actionOptions, hands,
@@ -97,6 +99,14 @@ export function getPounceChampionMove(
   const choice = candidates[selected];
   round.memory[playerIndex] = policy.advanceMemoryState(memoryState, choice.features);
   return choice.move;
+}
+
+function getActiveHands(board: BoardState, hands: readonly CursorState[]): readonly CursorState[] {
+  if (hands.length <= board.players.length && board.players.every(({ isSpectating }) => !isSpectating)) return hands;
+  return hands.map((hand, seat) => {
+    const player = board.players[seat];
+    return !player || player.isSpectating ? {} : hand;
+  });
 }
 
 // Existing tactical windows use level-10 motor time. Scale the policy clock while
