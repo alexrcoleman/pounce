@@ -16,6 +16,17 @@ testSequenceLossBackpropagatesFutureStepThroughEarlierSelectedAction();
 testRecurrentWeightsIgnoreMemorySnapshotsWithoutTransitionContext();
 testMemoryInputGradientScaleAmplifiesMemoryReadout();
 testRecurrentGradientScaleAmplifiesRecurrentWeights();
+testPreviouslyRecordedFeaturesHaveZeroPremoveCues();
+
+function testPreviouslyRecordedFeaturesHaveZeroPremoveCues(): void {
+  const policy = createTestPolicy();
+  const cueStart = ACTION_RANKING_FEATURE_NAMES.indexOf("opponent.playablePredecessorExposedCount");
+  const features = Array.from({ length: featureCount }, (_, index) => index < cueStart ? index % 7 / 7 : 0);
+  const recordedFeatures = features.slice(0, cueStart);
+  const memory = policy.createInitialMemoryState();
+  assert.equal(policy.scoreFeatures(recordedFeatures, memory), policy.scoreFeatures(features, memory));
+  assert.deepEqual(policy.advanceMemoryState(memory, recordedFeatures), policy.advanceMemoryState(memory, features));
+}
 
 function testRecurrentWeightsTrainFromTransitionContext(): void {
   const policy = createTestPolicy();

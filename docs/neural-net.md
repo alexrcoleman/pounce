@@ -15,8 +15,8 @@ Room settings expose three AI modes:
   use fixed AIs, which makes side-by-side comparison easier.
 
 Timed rooms with three or four active players use the bundled champion for trained
-seats. The room loop feeds its per-round policy delayed foundation views,
-public cursor events, and the results of native moves. The policy combines
+seats. The room loop feeds its per-round policy delayed foundation and public
+cursor views and the results of native moves. The policy combines
 the format-aware scorer, fitted tactical and strategic readouts, and a scoped
 PPO checkpoint. Its assets are in `shared/models/pounceChampion/`.
 
@@ -54,8 +54,10 @@ That keeps the committed champion behavior stable until we retrain.
 - wait actions.
 - premove actions.
 
-The neural bot asks for wait and premove candidates during play so the model can
-learn human-like timing and setup behavior.
+The neural bot scores premove and wait candidates alongside ordinary legal
+moves. The network decides when to stage a card and what to do while holding it.
+A premove picks up the card. The game engine validates the eventual drop
+against the current foundation.
 
 ## Feature Families
 
@@ -76,6 +78,8 @@ The feature vector is defined by `ACTION_RANKING_FEATURE_NAMES`.
   a center move.
 - Opponent pressure: opponent pounce/deck/stack pressure and visible hand
   pressure when cursor state is available.
+- Premove evidence: separate public cues for a playable predecessor, a
+  cursor pointing at it, picking it up, and holding it over a legal foundation.
 - Timing/stuck context: heads-up flag, ticks since last move/non-wait move,
   no-visible-center-move context, and closest center-distance advantage.
 - Cycle lookahead: what cycling or resetting waste may reveal soon.

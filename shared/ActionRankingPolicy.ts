@@ -5,11 +5,12 @@ import {
   couldMatch,
   peek,
 } from "./CardUtils";
-import type {
-  BoardState,
-  CardState,
-  CursorState,
-  PlayerState,
+import {
+  isCardCursorLocation,
+  type BoardState,
+  type CardState,
+  type CursorState,
+  type PlayerState,
 } from "./GameUtils";
 import type { Move } from "./MoveHandler";
 import {
@@ -194,6 +195,10 @@ export const ACTION_RANKING_FEATURE_NAMES = [
   "stuck.moveSolitaire",
   ...STRATEGY_FEATURE_NAMES,
   ...CONNECTOR_FEATURE_NAMES,
+  "opponent.playablePredecessorExposedCount",
+  "opponent.playablePredecessorPointedCount",
+  "opponent.playablePredecessorHeldCount",
+  "opponent.playablePredecessorOverFoundationCount",
 ] as const;
 
 export type ActionRankingFeatureName =
@@ -639,6 +644,8 @@ function buildActionRankingFeatures(
   const cycleContextActive = move.type === "cycle" || move.type === "flip_deck";
   const botIndex = context.botIndex;
   const activePlayerCount = context.activePlayerCount;
+  const successor = move.type === "premove" ? card
+    : move.type === "wait" ? handContext.ownHandCard : undefined;
 
   return [
     1,
@@ -806,6 +813,7 @@ function buildActionRankingFeatures(
     ),
     ...getActionRankingStrategyFeatures(context.strategyContext, move),
     ...getActionRankingConnectorFeatures(context.connectorContext, move),
+    ...getPlayablePredecessorFeatures(board, playerIndex, successor, handContext.hands),
   ];
 }
 
@@ -1777,6 +1785,8 @@ function getCenterFollowFeatures(
 }
 
 type HandContextFeatures = {
+  hands?: readonly CursorState[];
+  ownHandCard: CardState | undefined;
   ownHandHoldingCard: boolean;
   ownHandCenterDistance: number;
   ownHandCanPlaySoon: boolean;
@@ -1808,6 +1818,8 @@ function getHandContextFeatures(
   );
 
   return {
+    hands,
+    ownHandCard: ownCard,
     ownHandHoldingCard: ownCard != null,
     ownHandCenterDistance: getCenterDistanceToCard(board, ownCard),
     ownHandCanPlaySoon: ownCard != null && getCanPlaySoon(ownCard, board, 4),
@@ -1837,6 +1849,53 @@ function getCursorCards(cursor: CursorState | undefined): CardState[] {
     (card, index, cards) =>
       cards.findIndex((candidate) => cardEquals(candidate, card)) === index
   );
+}
+
+function getPlayablePredecessorFeatures(
+  board: BoardState,
+  playerIndex: number,
+  successor: CardState | undefined,
+  hands: readonly CursorState[] | undefined
+): number[] {
+  if (!successor || successor.value === 1) return [0, 0, 0, 0];
+
+  let exposed = 0;
+  let pointed = 0;
+  let held = 0;
+  let overFoundation = 0;
+  for (let index = 0; index < board.players.length; index++) {
+    const player = board.players[index];
+    if (index === playerIndex || player.isSpectating) continue;
+
+    const matchesPredecessor = (card: CardState | undefined) =>
+      card?.player === index && card.suit === successor.suit && card.value === successor.value - 1;
+    const cursor = hands?.[index];
+    const location = cursor?.location;
+    const cardsInHand = getCursorCards(cursor);
+    // The public cursor can reveal a pickup before the delayed board catches up.
+    const heldPredecessor = cardsInHand.find(matchesPredecessor);
+    const card = heldPredecessor ?? [
+      peek(player.pounceDeck), peek(player.flippedDeck), ...player.stacks.map(peek),
+    ].find(matchesPredecessor);
+    if (!card) continue;
+
+    const playablePiles = board.piles.filter((pile) => canPlayOnCenterPile(pile, card));
+    if (!playablePiles.length) continue;
+
+    if (heldPredecessor) {
+      const legalTarget = isCardCursorLocation(location)
+        ? playablePiles.some((pile) => cardEquals(peek(pile), location))
+        : location?.type === "field_slot" && card.value === 1;
+      if (cardsInHand.length === 1 && legalTarget) overFoundation++;
+      else held++;
+    } else if (!cardsInHand.length && isCardCursorLocation(location) && cardEquals(location, card)) {
+      pointed++;
+    } else {
+      exposed++;
+    }
+  }
+
+  return [exposed, pointed, held, overFoundation].map((count) => normalize(count, 5));
 }
 
 function getCenterPilesAfterCenterMove(
