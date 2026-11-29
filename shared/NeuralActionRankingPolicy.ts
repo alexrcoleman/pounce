@@ -195,6 +195,7 @@ export type NeuralPolicyGradientApplyOptions = {
 
 const DEFAULT_HIDDEN_LAYER_SIZES = [48];
 const DEFAULT_LEARNING_RATE = 0.02;
+const FEATURE_COUNT_BEFORE_PREMOVE_CUES = ACTION_RANKING_FEATURE_NAMES.indexOf("opponent.playablePredecessorExposedCount");
 
 export class NeuralActionRankingPolicy {
   private model: NeuralActionRankingModelV2 | NeuralActionRankingModelV3;
@@ -1950,7 +1951,11 @@ export class NeuralActionRankingPolicy {
   }
 
   private prepareFeatureInputs(features: readonly number[]): number[] {
-    if (features.length !== ACTION_RANKING_FEATURE_NAMES.length) {
+    const padding = ACTION_RANKING_FEATURE_NAMES.length - features.length;
+    // Previously recorded examples have no observations for the appended cues.
+    if (features.length === FEATURE_COUNT_BEFORE_PREMOVE_CUES) {
+      features = features.concat(Array<number>(padding).fill(0));
+    } else if (padding !== 0) {
       throw new Error(
         `Expected ${ACTION_RANKING_FEATURE_NAMES.length} features, received ${features.length}`
       );

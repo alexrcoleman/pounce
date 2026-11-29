@@ -19,24 +19,10 @@ export type ActionRankingMoveReviewer = (event: {
   moveCount: number;
 }) => void;
 
-export type PounceCursorObservation = {
-  time: number;
-  board: BoardState;
-  hands: readonly CursorState[];
-  changedSeats: readonly number[];
-};
-
 export type PounceRoomReviewer = {
   reviewDecision: ActionRankingDecisionReviewer;
   reviewMove?: ActionRankingMoveReviewer;
   reviewDeckRotation?: () => void;
   reviewClock?: (now: number) => void;
-  reviewCursorUpdates?: (observation: PounceCursorObservation) => void;
-  projectObservedBoard?: (
-    board: BoardState,
-    seat: number,
-    hands: readonly CursorState[],
-    focusedPiles?: ReadonlySet<number>
-  ) => BoardState;
   actionOptions?: ActionRankingOptions;
 };

@@ -2,7 +2,6 @@ import { getAISpeedMultiplier, MAX_AI_LEVEL } from "../AIDifficulty";
 import { enumerateActionRankingCandidates } from "../ActionRankingPolicy";
 import { isGameOver, type BoardState, type CursorState } from "../GameUtils";
 import type { Move, MoveResult } from "../MoveHandler";
-import { createPouncePublicBoard } from "../PouncePublicAfterstate";
 import { getAIPlayerResolvedMode, type RoomState } from "../RoomState";
 import { createPounceChampionReviewer, getPounceChampionScorer } from "./champion";
 import { supportsPounceChampion } from "./format";
@@ -16,7 +15,6 @@ export type PounceChampionRound = {
   seats: BoardState["players"];
   reviewer: PounceRoomReviewer;
   memory: number[][];
-  needsCursorSnapshot: boolean;
   attempts: number;
   startedAt: number;
   clockScale: number;
@@ -38,24 +36,12 @@ export function preparePounceChampionRound(room: RoomState, now: number, enabled
       round.seats.some((player, index) => player !== board.players[index])) {
     round = {
       board, seats: board.players.slice(), reviewer: createPounceChampionReviewer(),
-      memory: [], needsCursorSnapshot: true, attempts: 0, startedAt: now, clockScale,
+      memory: [], attempts: 0, startedAt: now, clockScale,
     };
     rounds.set(room, round);
   }
   round.reviewer.reviewClock?.(getPolicyTime(round, now));
   return round;
-}
-
-export function observePounceChampionHand(
-  round: PounceChampionRound, room: RoomState, hands: readonly CursorState[], seat: number, visibleAt: number
-): void {
-  if (!room.board.players[seat] || room.board.players[seat].isSpectating) return;
-  round.reviewer.reviewCursorUpdates?.({
-    time: getPolicyTime(round, visibleAt),
-    board: createPouncePublicBoard(room.aiBoard),
-    hands: getActiveHands(round.board, hands),
-    changedSeats: [seat],
-  });
 }
 
 export function rotatePounceChampionDeck(room: RoomState) {
@@ -74,12 +60,10 @@ export function observePounceChampionMove(
 }
 
 export function getPounceChampionMove(
-  round: PounceChampionRound, visibleBoard: BoardState, playerIndex: number,
-  roomHands: readonly CursorState[], focusedPiles?: ReadonlySet<number>
+  round: PounceChampionRound, board: BoardState, playerIndex: number, roomHands: readonly CursorState[]
 ): Move | undefined {
   const { reviewer } = round;
   const hands = getActiveHands(round.board, roomHands);
-  const board = reviewer.projectObservedBoard?.(visibleBoard, playerIndex, hands, focusedPiles) ?? visibleBoard;
   const candidates = enumerateActionRankingCandidates(board, playerIndex, {
     includeWait: true, includePremove: true, includeFlipDeck: true, ...reviewer.actionOptions, hands,
   });

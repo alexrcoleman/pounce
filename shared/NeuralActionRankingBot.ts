@@ -72,12 +72,11 @@ export function getConfiguredAIMove(
   cursor: CursorState,
   hands: readonly CursorState[] | undefined,
   mode: AIMode | undefined,
-  champion?: PounceChampionRound,
-  focusedPiles?: ReadonlySet<number>
+  champion?: PounceChampionRound
 ): Move | undefined {
   if (getAIPlayerResolvedMode(boardState, playerIndex, mode) === "trained") {
     return (
-      (champion && getPounceChampionMove(champion, boardState, playerIndex, hands ?? [], focusedPiles)) ??
+      (champion && getPounceChampionMove(champion, boardState, playerIndex, hands ?? [])) ??
       getNeuralAIMove(boardState, playerIndex, cursor, hands) ??
       getBasicAIMove(boardState, playerIndex, cursor)
     );
