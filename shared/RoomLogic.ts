@@ -25,6 +25,7 @@ import {
   getAISpeedMultiplier,
   normalizeAILevel,
 } from "./AIDifficulty";
+import { getAICursorHands, queueAICursorUpdate, resetAICursorVisibility } from "./AICursorVisibility";
 import {
   getAIPlayerResolvedMode,
   normalizeAIMode,
@@ -56,9 +57,8 @@ import {
 import { getCurrentAIDragMove } from "./ComputerV1";
 import { getConfiguredAIMove, usesBundledPounceChampion } from "./NeuralActionRankingBot";
 import {
-  observePounceChampionHands,
+  observePounceChampionHand,
   observePounceChampionMove,
-  observePounceHumanHand,
   preparePounceChampionRound,
   resetPounceChampionRound,
   rotatePounceChampionDeck,
@@ -147,6 +147,10 @@ export function tickRoom(room: RoomState, now = Date.now()): RoomTickResult {
       startRoomGame(room, now);
     }
   } else {
+    const aiHands = getAICursorHands(room, now, champion && ((hands, seat, visibleAt) =>
+      observePounceChampionHand(champion, room, hands, seat, visibleAt)
+    ), champion?.needsCursorSnapshot);
+    if (champion) champion.needsCursorSnapshot = false;
     const shuffledPlayers = board.players
       .slice()
       .map((p, i) => [p, i] as const);
@@ -174,7 +178,7 @@ export function tickRoom(room: RoomState, now = Date.now()): RoomTickResult {
           visibleBoard,
           index,
           hand,
-          room.hands,
+          usesDelayedAIVisibility ? board.players.map((_, seat) => seat === index ? hand : aiHands[seat] ?? {}) : aiHands,
           room.settings.aiMode,
           championSeat
         );
@@ -253,7 +257,7 @@ export function tickRoom(room: RoomState, now = Date.now()): RoomTickResult {
         hand.items =
           moveResult.cursorMoveItems ??
           (moveResult.cursorMoveItem ? [moveResult.cursorMoveItem] : undefined);
-        markRoomHandUpdated(room, index);
+        markRoomHandUpdated(room, index, now);
         hasHandUpdate = true;
 
         let cost = 1500;
@@ -276,7 +280,8 @@ export function tickRoom(room: RoomState, now = Date.now()): RoomTickResult {
             room,
             index,
             actionMove,
-            moveResult.clearCursorLocation
+            moveResult.clearCursorLocation,
+            now
           );
         } else {
           if (
@@ -285,13 +290,13 @@ export function tickRoom(room: RoomState, now = Date.now()): RoomTickResult {
           ) {
             room.hands[index].item = undefined;
             room.hands[index].items = undefined;
-            markRoomHandUpdated(room, index);
+            markRoomHandUpdated(room, index, now);
           }
         }
       } else if (
         moveResult?.boardChanged &&
         actionMove &&
-        resetRoomHandAfterDeckAdvance(room, index, actionMove)
+        resetRoomHandAfterDeckAdvance(room, index, actionMove, now)
       ) {
         hasHandUpdate = true;
       }
@@ -303,7 +308,6 @@ export function tickRoom(room: RoomState, now = Date.now()): RoomTickResult {
     }
   }
 
-  if (champion) observePounceChampionHands(champion, room, now);
   if (removeDisconnectedPlayers(room, now, DISCONNECTED_PLAYER_TIMEOUT_MS)) {
     hasUpdate = true;
     hasHandUpdate = true;
@@ -891,6 +895,7 @@ function getUnknownHigherCenterCard(minTopCard: CardState): CardState {
 }
 
 function resetAIVisibilityMemory(room: RoomState): void {
+  resetAICursorVisibility(room);
   resetPounceChampionRound(room);
   room.aiPileKnowledge = room.board.players.map(() =>
     Array(room.board.piles.length).fill(null)
@@ -1304,6 +1309,7 @@ export function setRoomFairHandRotation(
 
 export function setRoomAILevel(room: RoomState, speed: number): void {
   const isSimulationMode = speed === SIMULATION_AI_LEVEL;
+  if (room.settings.simulationMode !== isSimulationMode) resetAICursorVisibility(room);
   clearRoomStuckPlayers(room);
   if (isSimulationMode) {
     const normalizedLevel = normalizeAILevel(room.settings.aiSpeed);
@@ -1496,7 +1502,8 @@ export function updateRoomHand(
     item?: CardState | null;
     items?: CardState[] | null;
     location?: CursorLocation | null;
-  }
+  },
+  now = Date.now()
 ): boolean {
   if (playerIndex < 0) {
     return false;
@@ -1519,8 +1526,7 @@ export function updateRoomHand(
     didChange = setRoomHandItems(hands[playerIndex], items) || didChange;
   }
   if (didChange) {
-    markRoomHandUpdated(room, playerIndex);
-    observePounceHumanHand(room, Date.now());
+    markRoomHandUpdated(room, playerIndex, now);
   }
   return didChange;
 }
@@ -1552,7 +1558,8 @@ export function resetRoomHandAfterCenterPlay(
   room: RoomState,
   playerIndex: number,
   move: Move,
-  location?: CardState | null
+  location?: CardState | null,
+  now = Date.now()
 ): boolean {
   if (playerIndex < 0 || move.type !== "c2c") {
     return false;
@@ -1566,7 +1573,7 @@ export function resetRoomHandAfterCenterPlay(
   didChange = setRoomHandItem(hand, null) || didChange;
   didChange = setRoomHandItems(hand, null) || didChange;
   if (didChange) {
-    markRoomHandUpdated(room, playerIndex);
+    markRoomHandUpdated(room, playerIndex, now);
   }
   return true;
 }
@@ -1574,7 +1581,8 @@ export function resetRoomHandAfterCenterPlay(
 export function resetRoomHandAfterDeckAdvance(
   room: RoomState,
   playerIndex: number,
-  move: Move
+  move: Move,
+  now = Date.now()
 ): boolean {
   if (
     playerIndex < 0 ||
@@ -1591,7 +1599,7 @@ export function resetRoomHandAfterDeckAdvance(
   didChange = setRoomHandItem(hand, null) || didChange;
   didChange = setRoomHandItems(hand, null) || didChange;
   if (didChange) {
-    markRoomHandUpdated(room, playerIndex);
+    markRoomHandUpdated(room, playerIndex, now);
   }
   return true;
 }
@@ -1642,12 +1650,13 @@ function cursorItemCardsEqual(
   return a.every((card, index) => cardEquals(card, b[index]));
 }
 
-function markRoomHandUpdated(room: RoomState, playerIndex: number): void {
+function markRoomHandUpdated(room: RoomState, playerIndex: number, now = Date.now()): void {
   if (playerIndex < 0) {
     return;
   }
   room.handUpdateVersions[playerIndex] =
     (room.handUpdateVersions[playerIndex] ?? 0) + 1;
+  queueAICursorUpdate(room, playerIndex, now);
 }
 
 function getPlayerHandCursorLocation(

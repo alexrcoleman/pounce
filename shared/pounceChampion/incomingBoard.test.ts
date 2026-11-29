@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
+import { AI_CURSOR_REACTION_DELAY_MS, getAICursorHands } from "../AICursorVisibility";
 import { DEFAULT_AI_LEVEL, getAISpeedMultiplier, MAX_AI_LEVEL } from "../AIDifficulty";
 import { peek } from "../CardUtils";
 import deepClone from "../deepClone";
-import { addPlayer, type CardState } from "../GameUtils";
+import { addPlayer, type CardState, type CursorState } from "../GameUtils";
 import { executeMove } from "../MoveHandler";
-import { getReactionDelay, resetRoomHandAfterCenterPlay, tickRoom, updateRoomHand } from "../RoomLogic";
+import { getReactionDelay, getRoomHandDelta, resetRoomHandAfterCenterPlay, setRoomPaused, tickRoom, updateRoomHand } from "../RoomLogic";
 import { createRoomState, type RoomState } from "../RoomState";
 import { getPounceActionMotorGeometry, getPounceMotorMeanMs } from "./motor";
-import { observePounceChampionHands, preparePounceChampionRound } from "./roomPolicy";
+import { preparePounceChampionRound } from "./roomPolicy";
 
 const start = 10_000;
 const four = card("hearts", 4, 1);
@@ -39,7 +40,8 @@ for (const withSpectator of [false, true]) {
     room.hands = [];
     room.aiBoard = deepClone(board);
 
-    const hoverAt = Date.now();
+    const hoverAt = start;
+    const visibleAt = hoverAt + AI_CURSOR_REACTION_DELAY_MS;
     const round = preparePounceChampionRound(room, hoverAt, true);
     assert(round);
     if (withSpectator) {
@@ -48,16 +50,22 @@ for (const withSpectator of [false, true]) {
       room.aiBoard = deepClone(board);
       assert.equal(preparePounceChampionRound(room, hoverAt, true), round);
     }
-    assert(updateRoomHand(room, 1, { item: three, location: two }));
-    tickRoom(room, hoverAt);
+    assert(updateRoomHand(room, 1, { item: three, location: two }, hoverAt));
+    assert.deepEqual(getRoomHandDelta(room, 1)?.hand.item, three);
+    assert.equal(getAICursorHands(room, visibleAt - 1)[1].item, undefined);
+    room.aiCooldowns[0] = room.aiCooldowns[2] = visibleAt;
+    tickRoom(room, visibleAt - 1);
+    assert.equal(room.hands[0]?.item, undefined);
+    assert.equal(room.hands[2]?.item, undefined);
+    tickRoom(room, visibleAt);
     assert.deepEqual(room.hands[0].item, pounceFour);
     assert.deepEqual(room.hands[2].item, wasteFour);
     assert.deepEqual(board.piles[0], [two]);
     assert(round.memory[0]?.length && round.memory[2]?.length);
 
-    const dropAt = hoverAt + 1;
+    const dropAt = visibleAt + 1;
     assert(executeMove(board, 1, predecessor, undefined, dropAt)?.boardChanged);
-    resetRoomHandAfterCenterPlay(room, 1, predecessor);
+    resetRoomHandAfterCenterPlay(room, 1, predecessor, undefined, dropAt);
     for (let attempt = 0; attempt < 12 && board.piles[0].length < 3; attempt++) {
       const next = Math.min(room.aiCooldowns[0], room.aiCooldowns[2]);
       if (next >= dropAt + getReactionDelay(room)) room.aiBoard = deepClone(board);
@@ -83,7 +91,7 @@ withDeterministicTiming(() => {
 
   // The real drop arrives while the ordinary delayed board still shows 4♥.
   assert(executeMove(room.board, 1, predecessor, undefined, waitAt + 1)?.boardChanged);
-  resetRoomHandAfterCenterPlay(room, 1, predecessor);
+  resetRoomHandAfterCenterPlay(room, 1, predecessor, undefined, waitAt + 1);
   assert.deepEqual(peek(room.aiBoard.piles[0]), four);
   tickRoom(room, room.aiCooldowns[0]);
   assert.deepEqual(room.hands[0].item, six);
@@ -109,7 +117,7 @@ withDeterministicTiming(() => {
 
 withDeterministicTiming(() => {
   const room = stagedRoom();
-  resetRoomHandAfterCenterPlay(room, 1, predecessor);
+  resetRoomHandAfterCenterPlay(room, 1, predecessor, undefined, room.aiCooldowns[0] - AI_CURSOR_REACTION_DELAY_MS);
   const next = tickRoom(room, room.aiCooldowns[0]);
   assert(!next.actions.some(({ move }) => move.type === "wait"));
   assert.equal(room.hands[0].item, undefined);
@@ -119,12 +127,31 @@ withDeterministicTiming(() => {
 withDeterministicTiming(() => {
   const room = stagedRoom();
   // Clearing the drag without moving the pointer can resemble a release in the delayed view.
-  room.hands[1].item = null;
-  room.handUpdateVersions[1]++;
+  updateRoomHand(room, 1, { item: null }, room.aiCooldowns[0] - AI_CURSOR_REACTION_DELAY_MS);
   for (let step = 0; step < 3; step++) tickRoom(room, room.aiCooldowns[0]);
   assert.deepEqual(peek(room.board.piles[0]), four);
   assert.deepEqual(peek(room.board.players[0].pounceDeck), six);
 });
+
+{
+  const room = createFixture();
+  const releaseAt = start + 20;
+  updateRoomHand(room, 1, { item: null }, releaseAt);
+  assert.equal(getRoomHandDelta(room, 1)?.hand.item, null);
+  assert.equal(getAICursorHands(room, start + AI_CURSOR_REACTION_DELAY_MS - 1)[1].item, undefined);
+  const observed: (CardState | null | undefined)[] = [];
+  const record = (hands: readonly CursorState[], seat: number) => observed.push(hands[seat].item);
+  getAICursorHands(room, start + AI_CURSOR_REACTION_DELAY_MS, record);
+  getAICursorHands(room, releaseAt + AI_CURSOR_REACTION_DELAY_MS - 1, record, true);
+  assert.deepEqual(observed, [five, five]);
+  getAICursorHands(room, releaseAt + AI_CURSOR_REACTION_DELAY_MS, record);
+  assert.deepEqual(observed, [five, five, null]);
+
+  updateRoomHand(room, 1, { item: five }, releaseAt + AI_CURSOR_REACTION_DELAY_MS + 1);
+  assert(setRoomPaused(room, true));
+  assert(setRoomPaused(room, false));
+  assert.equal(getAICursorHands(room, releaseAt + 2 * AI_CURSOR_REACTION_DELAY_MS + 1)[1].item, undefined);
+}
 
 {
   const room = createFixture();
@@ -170,9 +197,7 @@ function stagedRoom(): RoomState {
   const room = createFixture();
   const round = preparePounceChampionRound(room, start, true);
   assert(round);
-  room.handUpdateVersions[1] = 1;
-  observePounceChampionHands(round, room, start);
-  const arrival = start + arrivalOffset(room, 1, 0, five);
+  const arrival = start + AI_CURSOR_REACTION_DELAY_MS + arrivalOffset(room, 1, 0, five);
   room.aiCooldowns[0] = arrival;
   tickRoom(room, arrival);
   assert.deepEqual(room.hands[0].item, six);
@@ -199,7 +224,7 @@ function createFixture(playerCount = 4): RoomState {
   board.players[1].flippedDeck = [five];
   board.piles[0] = [four];
   board.pileLocs[0] = [0.5, 0.5, 0];
-  room.hands = board.players.map((_, seat) => seat === 1 ? { item: five, location: four } : {});
+  updateRoomHand(room, 1, { item: five, location: four }, start);
   room.settings.aiMode = "trained";
   room.aiSpeed = getAISpeedMultiplier(MAX_AI_LEVEL);
   room.aiCooldowns = board.players.map(() => start);
