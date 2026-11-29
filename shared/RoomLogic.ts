@@ -26,6 +26,8 @@ import {
   normalizeAILevel,
 } from "./AIDifficulty";
 import { getAICursorHands, queueAICursorUpdate, resetAICursorVisibility } from "./AICursorVisibility";
+import { AICenterAttention } from "./AICenterAttention";
+import { chooseCenterScan } from "./CenterScanPolicy";
 import {
   getAIPlayerResolvedMode,
   normalizeAIMode,
@@ -101,6 +103,7 @@ const MIN_ROUND_READY_PLAYERS = 2;
 const FAIREST_DEAL_SIMULATION_TRIALS = 12;
 const FAIREST_DEAL_MAX_MOVES_PER_TRIAL = 1400;
 export const PLAYER_CENTER_CURSOR_RESET_DELAY_MS = 1000;
+const centerAttentionByRoom = new WeakMap<RoomState, { board: BoardState; seats: AICenterAttention[] }>();
 
 export type SetRoomPlayerStuckResult = {
   changed: boolean;
@@ -156,30 +159,47 @@ export function tickRoom(room: RoomState, now = Date.now()): RoomTickResult {
         continue;
       }
       const usesDelayedAIVisibility = !room.settings.simulationMode;
+      const isTrained = !player.isSpectating && getAIPlayerResolvedMode(board, index, room.settings.aiMode) === "trained";
+      const attention = usesDelayedAIVisibility && room.settings.aiBoardAttention && isTrained
+        ? getRoomCenterAttention(room, index) : undefined;
       const hand = (room.hands[index] = room.hands[index] ?? {});
       if (usesDelayedAIVisibility) {
-        rememberAIActiveCenterPile(room, index, now);
+        if (!attention) rememberAIActiveCenterPile(room, index, now);
         if (pauseObsoleteAICenterDrag(room, index)) {
+          if (attention && isCardCursorLocation(hand.location)) {
+            attention.observeTarget(board, getCenterPileIndexContainingCard(board, hand.location));
+          }
           aiCooldowns[index] = now + getAIRetargetDelay(room);
           continue;
         }
       }
-      const currentDragMove = getCurrentAIDragMove(board, index, hand);
-      const visibleBoard = getVisibleBoard(room, index, now);
-      const championSeat = champion && !player.isSpectating && getAIPlayerResolvedMode(board, index, room.settings.aiMode) === "trained"
-        ? champion : undefined;
-      const move =
-        currentDragMove ??
-        getConfiguredAIMove(
-          visibleBoard,
+      const championSeat = isTrained ? champion : undefined;
+      let move = getCurrentAIDragMove(board, index, hand);
+      if (!move) {
+        const hands = usesDelayedAIVisibility
+          ? board.players.map((_, seat) => seat === index ? hand : aiHands[seat] ?? {}) : aiHands;
+        const observation = attention?.observe(room.aiBoard, player, hands, index);
+        if (attention && observation && !observation.finishedScan) {
+          const options = attention.getScanOptions(observation.board, observation.focusedPiles);
+          const scan = options.length > 0 && chooseCenterScan({ ...observation, seat: index, options });
+          if (scan) {
+            attention.beginScan(scan);
+            aiCooldowns[index] = now + scan.cost / room.aiSpeed / room.timescale;
+            continue;
+          }
+        }
+        move = getConfiguredAIMove(
+          observation?.board ?? getVisibleBoard(room, index, now),
           index,
           hand,
-          usesDelayedAIVisibility ? board.players.map((_, seat) => seat === index ? hand : aiHands[seat] ?? {}) : aiHands,
+          observation?.hands ?? hands,
           room.settings.aiMode,
           championSeat
         );
+        attention?.rememberDecision(move);
+      }
 
-      if (move && usesDelayedAIVisibility) {
+      if (move && usesDelayedAIVisibility && !attention) {
         rememberAIMoveFocus(room, index, move, now);
       }
       if (
@@ -187,6 +207,7 @@ export function tickRoom(room: RoomState, now = Date.now()): RoomTickResult {
         usesDelayedAIVisibility &&
         pauseObsoleteAICenterMove(room, index, move)
       ) {
+        if (attention && move.type === "c2c") attention.observeTarget(board, move.dest);
         hasHandUpdate = true;
         aiCooldowns[index] = now + getAIRetargetDelay(room);
         continue;
@@ -195,6 +216,9 @@ export function tickRoom(room: RoomState, now = Date.now()): RoomTickResult {
       const moveResult = move
         ? executeMove(board, index, actionMove ?? move, hand, now)
         : null;
+      if (attention && actionMove?.type === "c2c" && (moveResult?.boardChanged || !moveResult)) {
+        attention.observeTarget(board, actionMove.dest);
+      }
       if (champion && move) {
         observePounceChampionMove(champion, index, actionMove ?? move, moveResult, championSeat != null);
       }
@@ -208,7 +232,7 @@ export function tickRoom(room: RoomState, now = Date.now()): RoomTickResult {
         if (canSendMoveDelta) {
           const deltaMove = actionMove ?? move;
           if (usesDelayedAIVisibility && moveResult.boardChanged) {
-            rememberAIMoveFocus(room, index, deltaMove, now);
+            if (!attention) rememberAIMoveFocus(room, index, deltaMove, now);
             recordRoundSnapshot(room, "move", now, index, deltaMove);
           }
           actions.push({
@@ -231,14 +255,15 @@ export function tickRoom(room: RoomState, now = Date.now()): RoomTickResult {
 
       if (move && moveResult?.boardChanged && !canSendMoveDelta) {
         if (usesDelayedAIVisibility) {
-          rememberAIMoveFocus(room, index, actionMove ?? move, now);
+          if (!attention) rememberAIMoveFocus(room, index, actionMove ?? move, now);
           recordRoundSnapshot(room, "move", now, index, actionMove ?? move);
         }
       }
 
       let cooldownDist = {
-        mean: 3500 / room.aiSpeed,
-        deviation: 750 / room.aiSpeed,
+        // Looks spend part of the thinking time; motor travel keeps its usual timing.
+        mean: (attention ? 3000 : 3500) / room.aiSpeed,
+        deviation: (attention ? 650 : 750) / room.aiSpeed,
       };
       if (moveResult?.cursorMove) {
         const hand = room.hands[index];
@@ -438,6 +463,23 @@ function getVisibleBoard(
   });
 
   return visibleBoard;
+}
+
+function getRoomCenterAttention(room: RoomState, seat: number): AICenterAttention {
+  let memory = centerAttentionByRoom.get(room);
+  if (memory?.board !== room.board) {
+    memory = { board: room.board, seats: [] };
+    centerAttentionByRoom.set(room, memory);
+  }
+  return memory.seats[seat] ?? (memory.seats[seat] = new AICenterAttention(room.aiBoard));
+}
+
+export function cloneRoomAICenterAttention(source: RoomState, fork: RoomState, seat: number): AICenterAttention | undefined {
+  const memory = centerAttentionByRoom.get(source);
+  if (memory?.board !== source.board) return;
+  const seats = memory.seats.map((attention) => attention.clone());
+  centerAttentionByRoom.set(fork, { board: fork.board, seats });
+  return seats[seat];
 }
 
 function getApproximateCursorLocation(
@@ -891,6 +933,7 @@ function getUnknownHigherCenterCard(minTopCard: CardState): CardState {
 }
 
 function resetAIVisibilityMemory(room: RoomState): void {
+  centerAttentionByRoom.delete(room);
   resetAICursorVisibility(room);
   resetPounceChampionRound(room);
   room.aiPileKnowledge = room.board.players.map(() =>
@@ -905,8 +948,9 @@ export function scheduleAIReactionBoard(room: RoomState): void {
   }
 
   const visibleBoard = deepClone(room.board);
+  const retargetPauses = room.aiCenterRetargetPauses;
   setTimeout(() => {
-    room.aiBoard = visibleBoard;
+    if (room.aiCenterRetargetPauses === retargetPauses) room.aiBoard = visibleBoard;
   }, getReactionDelay(room));
 }
 
@@ -1305,7 +1349,13 @@ export function setRoomFairHandRotation(
 
 export function setRoomAILevel(room: RoomState, speed: number): void {
   const isSimulationMode = speed === SIMULATION_AI_LEVEL;
-  if (room.settings.simulationMode !== isSimulationMode) resetAICursorVisibility(room);
+  if (room.settings.simulationMode !== isSimulationMode) {
+    resetAICursorVisibility(room);
+    if (room.settings.aiBoardAttention) {
+      room.aiBoard = deepClone(room.board);
+      resetAIVisibilityMemory(room);
+    }
+  }
   clearRoomStuckPlayers(room);
   if (isSimulationMode) {
     const normalizedLevel = normalizeAILevel(room.settings.aiSpeed);
@@ -1340,6 +1390,16 @@ export function setRoomAIMode(room: RoomState, mode: unknown): boolean {
   }
 
   room.settings.aiMode = normalizedMode;
+  clearRoomStuckPlayers(room);
+  clearPlayersReadyForRound(room.board);
+  return true;
+}
+
+export function setRoomAIBoardAttention(room: RoomState, enabled: unknown): boolean {
+  if (typeof enabled !== "boolean" || room.board.isActive ||
+      enabled === room.settings.aiBoardAttention ||
+      (enabled && (room.settings.aiMode === "fixed" || room.settings.simulationMode))) return false;
+  room.settings.aiBoardAttention = enabled;
   clearRoomStuckPlayers(room);
   clearPlayersReadyForRound(room.board);
   return true;

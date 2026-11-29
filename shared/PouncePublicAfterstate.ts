@@ -135,7 +135,7 @@ export function getPouncePublicAfterstateFeatures(board: BoardState, seat: numbe
   const rivalReadyPounce = rivals.filter((rival) => isReady(peek(rival.pounceDeck)));
   const rivalReady = rivals.map((rival) =>
     [peek(rival.pounceDeck), peek(rival.flippedDeck), ...rival.stacks.map(peek)].filter(isReady).length);
-  const emptyCenter = center.filter((top) => top == null).length;
+  const emptyCenter = board.piles.filter((pile) => pile.length === 0).length;
   return [
     Number(rivals.length === 1), player.pounceDeck.length / 13, player.deck.length / 35,
     player.flippedDeck.length / 35, Number(!pounce && player.pounceDeck.length > 0),

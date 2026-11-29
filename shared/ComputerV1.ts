@@ -98,6 +98,7 @@ class AIStrategy {
       );
       const topCard = peek(pile);
       if (!topCard) {
+        if (pile.length > 0) return;
         const aceStartDistance = getBoardPileDistanceToBoardCenter(
           this.boardState,
           index

@@ -55,3 +55,9 @@ export function getAICursorHands(room: RoomState, now: number): readonly CursorS
 export function resetAICursorVisibility(room: RoomState): void {
   visibility.delete(room);
 }
+
+export function cloneAICursorVisibility(source: RoomState, fork: RoomState): void {
+  const current = visibility.get(source);
+  if (current?.rawHands !== source.hands) return;
+  visibility.set(fork, { rawHands: fork.hands, hands: current.hands.slice(), pending: current.pending.slice() });
+}

@@ -38,6 +38,7 @@ function createDefaultRoomSettings(): RoomSettings {
     fairHandMode: "off",
     fairHandRotation: false,
     aiMode: "fixed",
+    aiBoardAttention: false,
     aiSpeed: DEFAULT_AI_LEVEL,
     simulationMode: false,
   };
@@ -83,7 +84,10 @@ export default class SocketState {
     }
     this.isAwaitingRoomSync = false;
     this.serverBoard = applyDeepUpdate(this.serverBoard, data.board);
-    this.roomSettings = applyDeepUpdate(this.roomSettings, data.settings);
+    this.roomSettings = applyDeepUpdate(this.roomSettings, {
+      ...data.settings,
+      aiBoardAttention: data.settings.aiBoardAttention === true,
+    });
     this.stuckPlayerIndices = applyDeepUpdate(
       this.stuckPlayerIndices,
       data.stuckPlayerIndices

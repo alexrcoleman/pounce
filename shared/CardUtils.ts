@@ -39,7 +39,7 @@ export function canPlayOnCenterPile(pile: CardState[], card: CardState) {
   const top = pile[pile.length - 1];
   return (
     (top != null && top.suit === card.suit && top.value === card.value - 1) ||
-    (top == null && card.value === 1)
+    (pile.length === 0 && card.value === 1)
   );
 }
 
