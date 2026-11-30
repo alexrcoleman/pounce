@@ -5,11 +5,14 @@ import { getAISpeedMultiplier } from "../shared/AIDifficulty";
 import { cloneAICursorVisibility } from "../shared/AICursorVisibility";
 import { getCurrentPointsFromCards } from "../shared/ActionRankingPolicy";
 import { createTrainingBoard } from "../shared/ActionRankingTraining";
+import { cardEquals, peek } from "../shared/CardUtils";
 import { CENTER_SCAN_FEATURE_NAMES, getCenterScanFeatures, type CenterScanDecision, type CenterScanOption } from "../shared/CenterScanPolicy";
 import deepClone from "../shared/deepClone";
 import { isGameOver, type BoardState } from "../shared/GameUtils";
+import existingCheckpoint from "../shared/models/pounce-center-scan.json";
 import { createSeededRandom } from "../shared/NeuralActionRankingPolicy";
-import { cloneRoomAICenterAttention, getReactionDelay, tickRoom } from "../shared/RoomLogic";
+import { seesIncomingPredecessor } from "../shared/PounceIncomingPremove";
+import { cloneRoomAICenterAttention, getReactionDelay, publishAIReactionBoard, tickRoom } from "../shared/RoomLogic";
 import { createRoomState, type RoomState } from "../shared/RoomState";
 
 // Replace these CommonJS exports only inside this offline training process.
@@ -17,11 +20,15 @@ const scan = require("../shared/CenterScanPolicy") as typeof import("../shared/C
 const movement = require("../shared/MoveHandler") as typeof import("../shared/MoveHandler");
 
 type PendingBoard = { time: number; board: BoardState };
-type Example = { deal: number; options: { kind: CenterScanOption["kind"]; features: number[]; advantage: number }[] };
+type Example = {
+  deal: number;
+  hasMotion: boolean;
+  options: { kind: CenterScanOption["kind"]; features: number[]; advantage: number }[];
+};
 
-const dealCount = Number(process.env.DEALS ?? 48);
+const dealCount = Number(process.env.DEALS ?? 32);
 const sampleStride = Number(process.env.SCAN_SAMPLE_STRIDE ?? 20);
-const seed = process.env.SEED ?? "pounce-center-scan-v2";
+const seed = process.env.SEED ?? "pounce-center-scan-broad-v1";
 const output = process.env.OUT ?? path.resolve(__dirname, "../shared/models/pounce-center-scan.json");
 const rolloutMotorMs = Number(process.env.SCAN_HORIZON_MS ?? 9000);
 assert(Number.isInteger(dealCount) && dealCount >= 5 && Number.isInteger(sampleStride) && sampleStride > 0);
@@ -43,10 +50,13 @@ const weights = fitAdvantage(train);
 const minimumAdvantage = calibrateScanThreshold(calibration, weights);
 weights[CENTER_SCAN_FEATURE_NAMES.indexOf("bias")] -= minimumAdvantage;
 assert(weights.every(Number.isFinite));
+const existingNames: readonly string[] = existingCheckpoint.featureNames;
+const existingWeights = CENTER_SCAN_FEATURE_NAMES.map((name) => existingCheckpoint.weights[existingNames.indexOf(name)] ?? 0);
 fs.writeFileSync(output, JSON.stringify({ featureNames: CENTER_SCAN_FEATURE_NAMES, weights }, null, 2) + "\n");
 console.log(JSON.stringify({
-  seed, dealCount, rolloutMotorMs, minimumAdvantage,
+  seed, dealCount, sampleStride, rolloutMotorMs, minimumAdvantage,
   train: evaluate(train, weights), calibration: evaluate(calibration, weights), holdout: evaluate(holdout, weights),
+  existingHoldout: evaluate(holdout, existingWeights),
 }, null, 2));
 
 function collectDeal(deal: number): void {
@@ -69,12 +79,21 @@ function collectDeal(deal: number): void {
   const pending: PendingBoard[] = [];
   let now = 0;
   let decisions = 0;
+  const decisionsByMotion = [0, 0];
   const originalScan = scan.chooseCenterScan;
   const originalRandom = Math.random;
   try {
     Math.random = motorRandom;
     scan.chooseCenterScan = (decision) => {
-      if (decisions++ % sampleStride === deal % sampleStride) {
+      decisions++;
+      // Like the production chooser, let a visibly staged Pounce play proceed.
+      const pounce = peek(decision.board.players[decision.seat].pounceDeck);
+      if (pounce && cardEquals(decision.hands[decision.seat]?.item, pounce) &&
+        seesIncomingPredecessor(decision.board, decision.seat, decision.hands, pounce)) return;
+
+      const hasMotion = decision.activity.some((activity) => activity > 0);
+      const stride = hasMotion ? sampleStride : Math.max(1, Math.floor(sampleStride * 0.7));
+      if (decisionsByMotion[Number(hasMotion)]++ % stride === deal % stride) {
         const rolloutSeed = `${seed}:fork:${deal}:${decisions}`;
         const playReturn = rollout(room, pending, now, decision, undefined, rolloutSeed);
         // Validate the policy against every available action. On fitting deals,
@@ -87,7 +106,7 @@ function collectDeal(deal: number): void {
           features: getCenterScanFeatures(decision, option),
           advantage: rollout(room, pending, now, decision, option, rolloutSeed) - playReturn,
         }));
-        examples.push({ deal, options });
+        examples.push({ deal, hasMotion, options });
       }
       // Explore observation histories before evaluating each option independently.
       if (explore() >= 0.18) return;
@@ -188,7 +207,10 @@ function progress(board: BoardState, seat: number): number {
 }
 
 function advance(room: RoomState, pending: PendingBoard[], now: number) {
-  while (pending.length && pending[0].time <= now) room.aiBoard = pending.shift()!.board;
+  while (pending.length && pending[0].time <= now) {
+    const { time, board } = pending.shift()!;
+    publishAIReactionBoard(room, board, time);
+  }
   const result = tickRoom(room, now);
   if (result.hasUpdate || result.actions.some(({ move }) => move.type !== "wait")) {
     room.revision++;
@@ -228,6 +250,14 @@ function fitAdvantage(examples: readonly Example[]): number[] {
 }
 
 function evaluate(examples: readonly Example[], weights: readonly number[]) {
+  return {
+    ...summarizeChoices(examples, weights),
+    quiet: summarizeChoices(examples.filter(({ hasMotion }) => !hasMotion), weights),
+    motion: summarizeChoices(examples.filter(({ hasMotion }) => hasMotion), weights),
+  };
+}
+
+function summarizeChoices(examples: readonly Example[], weights: readonly number[]) {
   const chosen = { play: 0, pile: 0, targeted: 0, full: 0 };
   const oracle = { play: 0, pile: 0, targeted: 0, full: 0 };
   const advantages: number[] = [];
@@ -238,7 +268,7 @@ function evaluate(examples: readonly Example[], weights: readonly number[]) {
     oracle[options[oracleChoice]?.kind ?? "play"]++;
     advantages.push(options[choice]?.advantage ?? 0);
   }
-  return { decisions: examples.length, chosen, oracle, advantageOverAlwaysPlaying: mean(advantages) };
+  return { decisions: examples.length, chosen, oracle, advantageOverAlwaysPlaying: advantages.length ? mean(advantages) : null };
 }
 
 function calibrateScanThreshold(examples: readonly Example[], weights: readonly number[]): number {
