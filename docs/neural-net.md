@@ -37,7 +37,10 @@ is looking during a paid scan. The display shows target piles without revealing
 the bot's remembered cards.
 
 Run `node -r ts-node/register/transpile-only scripts/trainCenterScanPolicy.ts`
-to refit the vision policy on timed rollouts with the current card-playing AI.
+to refit the vision policy on 128 seeded timed deals with the current card-playing
+AI. The trainer compares nearby and alternative piles in the same positions. It
+uses the prior checkpoint stored with the model to calibrate how often the bots
+look during quiet play. Set `SCAN_WORKERS` to collect deals in parallel.
 
 Other formats and fast simulation use the legacy checkpoint at
 `shared/models/pounce-action-ranking-cursor-champion.json`. An explicit
