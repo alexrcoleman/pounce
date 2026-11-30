@@ -28,7 +28,8 @@ Ace marks its slot occupied until they pay for a look. Delayed opponent plays
 create noisy location cues that spread to neighboring piles and fade with time.
 The cues carry no rank or suit. A separate learned policy chooses between acting
 immediately and scanning one pile, a quadrant, or the full center. It considers
-Pounce lanes and tableau plays that can free a Pounce landing spot. The room
+how a cue lines up with a remembered pile just short of opening a Pounce play,
+alongside other center and tableau opportunities. The room
 keeps the usual drag speed and shortens the pause after an action to offset some
 of the scan time. The game checks each play against the actual board.
 
@@ -37,10 +38,11 @@ is looking during a paid scan. The display shows target piles without revealing
 the bot's remembered cards.
 
 Run `node -r ts-node/register/transpile-only scripts/trainCenterScanPolicy.ts`
-to refit the vision policy on 128 seeded timed deals with the current card-playing
-AI. The trainer compares nearby and alternative piles in the same positions. It
-uses the prior checkpoint stored with the model to calibrate how often the bots
-look during quiet play. Set `SCAN_WORKERS` to collect deals in parallel.
+to refit the vision policy on 256 seeded timed self-play deals. The trainer
+replays immediate play and sampled scans from the same position, then lets the
+stored continuation policy take over. It fits the change in game score margin at
+the same elapsed time for each choice. The normal scan costs apply in every
+replay. Set `SCAN_WORKERS` to collect deals in parallel.
 
 Other formats and fast simulation use the legacy checkpoint at
 `shared/models/pounce-action-ranking-cursor-champion.json`. An explicit

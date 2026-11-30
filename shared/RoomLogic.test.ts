@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 import { canPlayOnCenterPile, peek } from "./CardUtils";
-import type { CenterScanDecision } from "./CenterScanPolicy";
+import { CENTER_SCAN_FEATURE_NAMES, getCenterScanFeatures, type CenterScanDecision, type CenterScanOption } from "./CenterScanPolicy";
 import deepClone from "./deepClone";
 import type { CardState } from "./GameUtils";
 import {
@@ -183,6 +183,32 @@ import { createRoomState } from "./RoomState";
     assert.deepEqual(decideAt(secondCueAt + 1801).activity.slice(0, 3), [0, 0, 0],
       "the cue expires from publication even when the bot makes no intervening decision");
   });
+}
+
+{
+  const { aiBoard: board } = createVisionRoom(true);
+  const near: CenterScanOption = { kind: "pile", piles: [0], cost: 520 };
+  const unrelated: CenterScanOption = { kind: "pile", piles: [1], cost: 520 };
+  const full: CenterScanOption = { kind: "full", piles: [0, 1], cost: 1730 };
+  const decision: CenterScanDecision = {
+    board, seat: 0, hands: [], ages: [4, 4], activity: [0.4, 0.7], options: [near, unrelated, full],
+  };
+  const oneAway = CENTER_SCAN_FEATURE_NAMES.indexOf("pounceOneAwayActivity");
+  const singleOneAway = CENTER_SCAN_FEATURE_NAMES.indexOf("singlePounceOneAwayActivity");
+  const laneFeatures = (option: CenterScanOption, state = decision) => {
+    const features = getCenterScanFeatures(state, option);
+    return [features[oneAway], features[singleOneAway]];
+  };
+
+  assert.deepEqual(laneFeatures(near), [0.4, 0.4], "the current Pounce is one placement from playing here");
+  assert.deepEqual(laneFeatures(unrelated), [0, 0], "a stronger cue on a different suit does not match the lane");
+  assert.deepEqual(laneFeatures(full), [0.4, 0]);
+  assert.deepEqual(laneFeatures(near, { ...decision, activity: [0, 0.7] }), [0, 0]);
+
+  board.piles[0] = new Array<CardState>(1);
+  assert.deepEqual(laneFeatures(near), [0, 0], "an unread top provides only its occupancy and the generic cue");
+  board.piles[0] = [card("hearts", 1), card("hearts", 2), card("hearts", 3)];
+  assert.deepEqual(laneFeatures(near), [0, 0], "an already visible Pounce play is not a one-away lane");
 }
 
 function createVisionRoom(enabled: boolean) {
