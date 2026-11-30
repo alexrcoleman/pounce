@@ -2,6 +2,7 @@ import { getAISpeedMultiplier, MAX_AI_LEVEL } from "../AIDifficulty";
 import { enumerateActionRankingCandidates } from "../ActionRankingPolicy";
 import { isGameOver, type BoardState, type CursorState } from "../GameUtils";
 import type { Move, MoveResult } from "../MoveHandler";
+import type { NeuralActionRankingPolicy } from "../NeuralActionRankingPolicy";
 import { getAIPlayerResolvedMode, type RoomState } from "../RoomState";
 import { createPounceChampionReviewer, getPounceChampionScorer } from "./champion";
 import { supportsPounceChampion } from "./format";
@@ -13,6 +14,7 @@ const rounds = new WeakMap<RoomState, PounceChampionRound>();
 export type PounceChampionRound = {
   board: BoardState;
   seats: BoardState["players"];
+  scorer: NeuralActionRankingPolicy;
   reviewer: PounceRoomReviewer;
   memory: number[][];
   attempts: number;
@@ -31,11 +33,13 @@ export function preparePounceChampionRound(room: RoomState, now: number, enabled
   }
 
   const clockScale = room.aiSpeed * room.timescale / trainingSpeed;
+  const activePlayers = board.players.filter(({ isSpectating }) => !isSpectating).length;
+  const scorer = getPounceChampionScorer(settings.aiBoardAttention ? undefined : activePlayers);
   let round = rounds.get(room);
-  if (!round || round.board !== board || round.clockScale !== clockScale ||
+  if (!round || round.board !== board || round.clockScale !== clockScale || round.scorer !== scorer ||
       round.seats.some((player, index) => player !== board.players[index])) {
     round = {
-      board, seats: board.players.slice(), reviewer: createPounceChampionReviewer(),
+      board, seats: board.players.slice(), scorer, reviewer: createPounceChampionReviewer(),
       memory: [], attempts: 0, startedAt: now, clockScale,
     };
     rounds.set(room, round);
@@ -68,7 +72,7 @@ export function getPounceChampionMove(
     includeWait: true, includePremove: true, includeFlipDeck: true, ...reviewer.actionOptions, hands,
   });
   if (candidates.length === 0) return;
-  const policy = getPounceChampionScorer();
+  const policy = round.scorer;
   const memoryState = round.memory[playerIndex] ?? policy.createInitialMemoryState();
   const scores = candidates.map(({ features }) => policy.scoreFeatures(features, memoryState));
   const ranked = reviewer.reviewDecision({ board, playerIndex, candidates, scores, memoryState, hands }) ?? scores;
