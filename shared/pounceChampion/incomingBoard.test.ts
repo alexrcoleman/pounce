@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { ACTION_RANKING_FEATURE_NAMES } from "../ActionRankingPolicy";
+import { ACTION_RANKING_FEATURE_NAMES, enumerateActionRankingCandidates } from "../ActionRankingPolicy";
 import { AI_CURSOR_REACTION_DELAY_MS, getAICursorHands } from "../AICursorVisibility";
 import { DEFAULT_AI_LEVEL, getAISpeedMultiplier } from "../AIDifficulty";
 import { peek } from "../CardUtils";
@@ -22,6 +22,13 @@ const cycle = { type: "cycle" } as const;
 const wait = { type: "wait" } as const;
 const pickup = { location: four, item: four };
 
+const baselineScorer = getPounceChampionScorer();
+const cueScorers = { 3: getPounceChampionScorer(3), 4: getPounceChampionScorer(4) };
+assert.equal(getPounceChampionScorer(undefined), baselineScorer);
+assert.notEqual(cueScorers[3], baselineScorer);
+assert.notEqual(cueScorers[4], baselineScorer);
+assert.notEqual(cueScorers[3], cueScorers[4]);
+
 for (const [playerCount, withSpectator] of [[3, false], [3, true], [4, false]] as const) {
   const room = createFixture(playerCount);
   if (withSpectator) {
@@ -32,13 +39,14 @@ for (const [playerCount, withSpectator] of [[3, false], [3, true], [4, false]] a
 
   const round = preparePounceChampionRound(room, start, true);
   assert(round);
+  assert.equal(round.scorer, cueScorers[playerCount]);
   const visibleAt = start + AI_CURSOR_REACTION_DELAY_MS;
   assert(updateRoomHand(room, 1, { item: three, location: two }, start));
   assert.deepEqual(getRoomHandDelta(room, 1)?.hand.item, three);
   assert.equal(getAICursorHands(room, visibleAt - 1)[1].item, undefined);
   assert.deepEqual(getAICursorHands(room, visibleAt)[1].location, two);
 
-  withModelChoice((choose) => {
+  withModelChoice(round.scorer, (choose) => {
     // A visible rival hover is insufficient when the model picks ordinary play.
     room.aiCooldowns[0] = visibleAt;
     choose("move.cycle");
@@ -74,6 +82,61 @@ for (const [playerCount, withSpectator] of [[3, false], [3, true], [4, false]] a
 }
 
 assert.equal(preparePounceChampionRound(createFixture(2), start, true), undefined);
+
+for (const playerCount of [3, 4] as const) {
+  const room = createFixture(playerCount);
+  assert.equal(preparePounceChampionRound(room, start, false), undefined);
+  const ordinary = preparePounceChampionRound(room, start, true);
+  assert(ordinary);
+  assert.equal(ordinary.scorer, cueScorers[playerCount]);
+  ordinary.memory[0] = ordinary.scorer.createInitialMemoryState();
+
+  room.settings.aiBoardAttention = true;
+  const attention = preparePounceChampionRound(room, start + 1, true);
+  assert(attention);
+  assert.equal(attention.scorer, baselineScorer);
+  assert.deepEqual(attention.memory, []);
+
+  room.settings.simulationMode = true;
+  assert.equal(preparePounceChampionRound(room, start + 2, true), undefined);
+}
+
+for (const playerCount of [3, 4] as const) {
+  const { board } = createFixture(playerCount);
+  const cueScorer = cueScorers[playerCount];
+  const cues = [
+    "opponent.playablePredecessorExposedCount",
+    "opponent.playablePredecessorPointedCount",
+    "opponent.playablePredecessorHeldCount",
+    "opponent.playablePredecessorOverFoundationCount",
+  ] as const;
+  const cueIndices = cues.map((name) => ACTION_RANKING_FEATURE_NAMES.indexOf(name));
+  const rivalHands = [{}, { location: three }, { item: three, location: three }, {
+    item: three,
+    location: two,
+  }];
+  const memory = baselineScorer.createInitialMemoryState().map(() => 0.25);
+  rivalHands.forEach((rivalHand, signal) => {
+    const stage = enumerateActionRankingCandidates(board, 0, {
+      includePremove: true,
+      hands: [{}, rivalHand],
+    }).find(({ move }) => move.type === "premove" && move.source.type === "pounce");
+    assert(stage);
+    const { features } = stage;
+    const withoutCues = features.slice();
+    cueIndices.forEach((index, candidateSignal) => {
+      assert.equal(features[index] > 0, signal === candidateSignal);
+      withoutCues[index] = 0;
+    });
+
+    assert.notEqual(cueScorer.scoreFeatures(features, memory), baselineScorer.scoreFeatures(features, memory));
+    if (playerCount === 3 && signal === 0) {
+      assert.notEqual(cueScorer.scoreFeatures(features, memory), cueScorers[4].scoreFeatures(features, memory));
+    }
+    assert.equal(cueScorer.scoreFeatures(withoutCues, memory), baselineScorer.scoreFeatures(withoutCues, memory));
+    assert.deepEqual(cueScorer.advanceMemoryState(memory, features), baselineScorer.advanceMemoryState(memory, features));
+  });
+}
 
 {
   const room = createFixture(3);
@@ -144,8 +207,10 @@ function card(suit: CardState["suit"], value: CardState["value"], player: number
 
 type Choice = "move.cycle" | "move.premove" | "move.wait";
 
-function withModelChoice(test: (choose: (feature: Choice) => void) => void): void {
-  const scorer = getPounceChampionScorer();
+function withModelChoice(
+  scorer: ReturnType<typeof getPounceChampionScorer>,
+  test: (choose: (feature: Choice) => void) => void
+): void {
   const originalScore = scorer.scoreFeatures;
   const originalRandom = Math.random;
   let featureIndex = -1;

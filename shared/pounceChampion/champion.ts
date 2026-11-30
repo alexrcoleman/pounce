@@ -1,6 +1,8 @@
 import { createPounceLaneLayoutTracker } from "../PounceActionAdvantage";
 import { NeuralActionRankingPolicy, type NeuralActionRankingModel } from "../NeuralActionRankingPolicy";
 import championModel from "../models/pounceChampion/strategy-format-candidate.json";
+import threePlayerPremoveCueModel from "../models/pounceChampion/pounce-premove-cues-v1.json";
+import fourPlayerPremoveCueModel from "../models/pounceChampion/pounce-premove-cues-4p-v1.json";
 import scopedCheckpoint from "../models/pounceChampion/pounce-gpu-ppo-wide-terminal-v1.json";
 import { createCenterDeadlineReviewer } from "./centerDeadline";
 import { supportsPounceChampion } from "./format";
@@ -13,9 +15,17 @@ import { assertCompatiblePouncePpoReference, bestIndex, greedyGuard, isEarlyStal
 
 export const pounceChampionModel = championModel as NeuralActionRankingModel;
 let scorer: NeuralActionRankingPolicy | undefined;
+let threePlayerScorer: NeuralActionRankingPolicy | undefined;
+let fourPlayerScorer: NeuralActionRankingPolicy | undefined;
 let scopedPolicy: NeuralActionRankingPolicy | undefined;
 
-export function getPounceChampionScorer(): NeuralActionRankingPolicy {
+export function getPounceChampionScorer(activePlayers?: number): NeuralActionRankingPolicy {
+  if (activePlayers === 3) {
+    return threePlayerScorer ??= new NeuralActionRankingPolicy(threePlayerPremoveCueModel as NeuralActionRankingModel);
+  }
+  if (activePlayers === 4) {
+    return fourPlayerScorer ??= new NeuralActionRankingPolicy(fourPlayerPremoveCueModel as NeuralActionRankingModel);
+  }
   return scorer ??= new NeuralActionRankingPolicy(pounceChampionModel);
 }
 

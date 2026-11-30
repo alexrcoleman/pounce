@@ -15,7 +15,9 @@ Room settings expose three AI modes:
   use fixed AIs, which makes side-by-side comparison easier.
 
 Timed rooms with three or four active players use the bundled champion for trained
-seats. The room loop feeds its per-round policy delayed foundation and public
+seats. Standard vision selects premove-trained weights for the active player count.
+Experimental board attention uses the baseline weights.
+The room loop feeds its per-round policy delayed foundation and public
 cursor views and the results of native moves. The policy combines
 the format-aware scorer, fitted tactical and strategic readouts, and a scoped
 PPO checkpoint. Its assets are in `shared/models/pounceChampion/`.
