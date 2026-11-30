@@ -1,15 +1,19 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
 import { getAISpeedMultiplier } from "../shared/AIDifficulty";
 import { cloneAICursorVisibility } from "../shared/AICursorVisibility";
 import { getCurrentPointsFromCards } from "../shared/ActionRankingPolicy";
 import { createTrainingBoard } from "../shared/ActionRankingTraining";
+import { cardEquals, peek } from "../shared/CardUtils";
 import { CENTER_SCAN_FEATURE_NAMES, getCenterScanFeatures, type CenterScanDecision, type CenterScanOption } from "../shared/CenterScanPolicy";
 import deepClone from "../shared/deepClone";
 import { isGameOver, type BoardState } from "../shared/GameUtils";
+import existingCheckpoint from "../shared/models/pounce-center-scan.json";
 import { createSeededRandom } from "../shared/NeuralActionRankingPolicy";
-import { cloneRoomAICenterAttention, getReactionDelay, tickRoom } from "../shared/RoomLogic";
+import { seesIncomingPredecessor } from "../shared/PounceIncomingPremove";
+import { cloneRoomAICenterAttention, getReactionDelay, publishAIReactionBoard, tickRoom } from "../shared/RoomLogic";
 import { createRoomState, type RoomState } from "../shared/RoomState";
 
 // Replace these CommonJS exports only inside this offline training process.
@@ -17,39 +21,99 @@ const scan = require("../shared/CenterScanPolicy") as typeof import("../shared/C
 const movement = require("../shared/MoveHandler") as typeof import("../shared/MoveHandler");
 
 type PendingBoard = { time: number; board: BoardState };
-type Example = { deal: number; options: { kind: CenterScanOption["kind"]; features: number[]; advantage: number }[] };
+type DealRange = { start: number; end: number };
+type Example = {
+  deal: number;
+  hasMotion: boolean;
+  options: { kind: CenterScanOption["kind"]; features: number[]; advantage: number }[];
+};
+type ScanWeights = { featureNames: readonly string[]; weights: readonly number[] };
+type ScanCheckpoint = ScanWeights & { fittingPrior?: ScanWeights };
 
-const dealCount = Number(process.env.DEALS ?? 48);
+const dealCount = Number(process.env.DEALS ?? 128);
 const sampleStride = Number(process.env.SCAN_SAMPLE_STRIDE ?? 20);
-const seed = process.env.SEED ?? "pounce-center-scan-v2";
+const seed = process.env.SEED ?? "pounce-center-scan-broad-anchored-v1";
 const output = process.env.OUT ?? path.resolve(__dirname, "../shared/models/pounce-center-scan.json");
 const rolloutMotorMs = Number(process.env.SCAN_HORIZON_MS ?? 9000);
+const requestedWorkers = Number(process.env.SCAN_WORKERS ?? 1);
+const checkpoint: ScanCheckpoint = existingCheckpoint;
+const fittingPrior = checkpoint.fittingPrior ?? { featureNames: checkpoint.featureNames, weights: checkpoint.weights };
 assert(Number.isInteger(dealCount) && dealCount >= 5 && Number.isInteger(sampleStride) && sampleStride > 0);
 assert(Number.isFinite(rolloutMotorMs) && rolloutMotorMs > 0);
+assert(Number.isInteger(requestedWorkers) && requestedWorkers > 0);
+const workerCount = Math.min(requestedWorkers, dealCount);
 
-const examples: Example[] = [];
-for (let deal = 0; deal < dealCount; deal++) {
-  collectDeal(deal);
-  if ((deal + 1) % 8 === 0 || deal + 1 === dealCount) {
-    console.error(`${deal + 1}/${dealCount} deals, ${examples.length} decisions`);
+if (isMainThread) {
+  fitModel().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+} else {
+  assert(parentPort);
+  parentPort.postMessage(collectDeals(workerData as DealRange));
+}
+
+async function fitModel(): Promise<void> {
+  const examples = workerCount === 1 ? collectDeals({ start: 0, end: dealCount }) : await collectInParallel();
+  const train = examples.filter(({ deal }) => deal % 7 > 1);
+  const calibration = examples.filter(({ deal }) => deal % 7 === 1);
+  const holdout = examples.filter(({ deal }) => deal % 7 === 0);
+  assert(train.length && calibration.length && holdout.length, "Missing training, calibration, or held-out decisions");
+  const priorWeights = alignWeights(fittingPrior);
+  const weights = fitAdvantage(train, priorWeights);
+  const quietScanLimit = calibration.filter(({ hasMotion, options }) => !hasMotion &&
+    bestPositive(options.map(({ features }) => score(features, priorWeights))) >= 0).length;
+  const minimumAdvantage = calibrateScanThreshold(calibration, weights, quietScanLimit);
+  weights[CENTER_SCAN_FEATURE_NAMES.indexOf("bias")] -= minimumAdvantage;
+  assert(weights.every(Number.isFinite));
+  fs.writeFileSync(output, JSON.stringify({ featureNames: CENTER_SCAN_FEATURE_NAMES, weights, fittingPrior }, null, 2) + "\n");
+  console.log(JSON.stringify({
+    seed, dealCount, sampleStride, rolloutMotorMs, workerCount, minimumAdvantage, quietScanLimit,
+    train: evaluate(train, weights), calibration: evaluate(calibration, weights), holdout: evaluate(holdout, weights),
+    existingHoldout: evaluate(holdout, alignWeights(checkpoint)),
+  }, null, 2));
+}
+
+function alignWeights(model: ScanWeights): number[] {
+  return CENTER_SCAN_FEATURE_NAMES.map((name) => model.weights[model.featureNames.indexOf(name)] ?? 0);
+}
+
+async function collectInParallel(): Promise<Example[]> {
+  const workers: Worker[] = [];
+  try {
+    const batches = await Promise.all(Array.from({ length: workerCount }, (_, index) => new Promise<Example[]>((resolve, reject) => {
+      const range: DealRange = {
+        start: Math.floor(index * dealCount / workerCount),
+        end: Math.floor((index + 1) * dealCount / workerCount),
+      };
+      const worker = new Worker(__filename, {
+        execArgv: ["-r", require.resolve("ts-node/register/transpile-only")],
+        workerData: range,
+      });
+      workers.push(worker);
+      worker.once("message", resolve);
+      worker.once("error", reject);
+      worker.once("exit", (code) => reject(new Error(`Deal worker exited before returning examples (${code})`)));
+    })));
+    // Preserve deal order so normal-equation sums match the serial fit.
+    return batches.flat();
+  } finally {
+    await Promise.all(workers.map((worker) => worker.terminate()));
   }
 }
 
-const train = examples.filter(({ deal }) => deal % 7 > 1);
-const calibration = examples.filter(({ deal }) => deal % 7 === 1);
-const holdout = examples.filter(({ deal }) => deal % 7 === 0);
-assert(train.length && calibration.length && holdout.length, "Missing training, calibration, or held-out decisions");
-const weights = fitAdvantage(train);
-const minimumAdvantage = calibrateScanThreshold(calibration, weights);
-weights[CENTER_SCAN_FEATURE_NAMES.indexOf("bias")] -= minimumAdvantage;
-assert(weights.every(Number.isFinite));
-fs.writeFileSync(output, JSON.stringify({ featureNames: CENTER_SCAN_FEATURE_NAMES, weights }, null, 2) + "\n");
-console.log(JSON.stringify({
-  seed, dealCount, rolloutMotorMs, minimumAdvantage,
-  train: evaluate(train, weights), calibration: evaluate(calibration, weights), holdout: evaluate(holdout, weights),
-}, null, 2));
+function collectDeals({ start, end }: DealRange): Example[] {
+  const examples: Example[] = [];
+  for (let deal = start; deal < end; deal++) {
+    collectDeal(deal, examples);
+    if ((deal + 1 - start) % 8 === 0 || deal + 1 === end) {
+      console.error(`Deals ${start + 1}-${deal + 1} / ${dealCount}, ${examples.length} decisions`);
+    }
+  }
+  return examples;
+}
 
-function collectDeal(deal: number): void {
+function collectDeal(deal: number, examples: Example[]): void {
   const seatCounts = [4, 3, 4, 2, 3];
   const levels = [5, 7, 3];
   const seatCount = seatCounts[deal % seatCounts.length];
@@ -69,25 +133,31 @@ function collectDeal(deal: number): void {
   const pending: PendingBoard[] = [];
   let now = 0;
   let decisions = 0;
+  const decisionsByMotion = [0, 0];
   const originalScan = scan.chooseCenterScan;
   const originalRandom = Math.random;
   try {
     Math.random = motorRandom;
     scan.chooseCenterScan = (decision) => {
-      if (decisions++ % sampleStride === deal % sampleStride) {
+      decisions++;
+      // Like the production chooser, let a visibly staged Pounce play proceed.
+      const pounce = peek(decision.board.players[decision.seat].pounceDeck);
+      if (pounce && cardEquals(decision.hands[decision.seat]?.item, pounce) &&
+        seesIncomingPredecessor(decision.board, decision.seat, decision.hands, pounce)) return;
+
+      const hasMotion = decision.activity.some((activity) => activity > 0);
+      const stride = hasMotion ? sampleStride : Math.max(1, Math.floor(sampleStride * 0.7));
+      if (decisionsByMotion[Number(hasMotion)]++ % stride === deal % stride) {
         const rolloutSeed = `${seed}:fork:${deal}:${decisions}`;
         const playReturn = rollout(room, pending, now, decision, undefined, rolloutSeed);
-        // Validate the policy against every available action. On fitting deals,
-        // sample within each scope so a crowded center cannot flood the labels.
-        const sampled = deal % 7 > 1 ? byScanScope(decision.options).map((options) =>
-          options[Math.floor(sampleScope() * options.length)]
-        ) : decision.options;
+        // Validate against every available action. Sample by scope only during fitting.
+        const sampled = deal % 7 > 1 ? sampleFittingOptions(decision, hasMotion, sampleScope) : decision.options;
         const options = sampled.map((option) => ({
           kind: option.kind,
           features: getCenterScanFeatures(decision, option),
           advantage: rollout(room, pending, now, decision, option, rolloutSeed) - playReturn,
         }));
-        examples.push({ deal, options });
+        examples.push({ deal, hasMotion, options });
       }
       // Explore observation histories before evaluating each option independently.
       if (explore() >= 0.18) return;
@@ -103,6 +173,19 @@ function collectDeal(deal: number): void {
     scan.chooseCenterScan = originalScan;
     Math.random = originalRandom;
   }
+}
+
+function sampleFittingOptions(decision: CenterScanDecision, hasMotion: boolean, random: () => number): CenterScanOption[] {
+  return byScanScope(decision.options).flatMap((options) => {
+    if (!hasMotion || options[0].kind !== "pile" || options.length < 2) {
+      return [options[Math.floor(random() * options.length)]];
+    }
+    // Compare the strongest perceived location to another pile in this same state.
+    const strongest = options.reduce((best, next) =>
+      decision.activity[next.piles[0]] > decision.activity[best.piles[0]] ? next : best);
+    const alternatives = options.filter((option) => option !== strongest);
+    return [strongest, alternatives[Math.floor(random() * alternatives.length)]];
+  });
 }
 
 function byScanScope(options: readonly CenterScanOption[]): CenterScanOption[][] {
@@ -188,7 +271,10 @@ function progress(board: BoardState, seat: number): number {
 }
 
 function advance(room: RoomState, pending: PendingBoard[], now: number) {
-  while (pending.length && pending[0].time <= now) room.aiBoard = pending.shift()!.board;
+  while (pending.length && pending[0].time <= now) {
+    const { time, board } = pending.shift()!;
+    publishAIReactionBoard(room, board, time);
+  }
   const result = tickRoom(room, now);
   if (result.hasUpdate || result.actions.some(({ move }) => move.type !== "wait")) {
     room.revision++;
@@ -197,21 +283,38 @@ function advance(room: RoomState, pending: PendingBoard[], now: number) {
   return result;
 }
 
-function fitAdvantage(examples: readonly Example[]): number[] {
+function fitAdvantage(examples: readonly Example[], prior: readonly number[]): number[] {
   const size = CENTER_SCAN_FEATURE_NAMES.length;
   const matrix = Array.from({ length: size }, () => Array<number>(size + 1).fill(0));
+  function addObservation(features: readonly number[], advantage: number, weight: number) {
+    assert.equal(features.length, size);
+    features.forEach((x, row) => {
+      features.forEach((y, column) => { matrix[row][column] += weight * x * y; });
+      matrix[row][size] += weight * x * advantage;
+    });
+  }
   for (const example of examples) {
     const weight = 1 / example.options.length;
     for (const { features, advantage } of example.options) {
-      assert.equal(features.length, size);
-      features.forEach((x, row) => {
-        features.forEach((y, column) => { matrix[row][column] += weight * x * y; });
-        matrix[row][size] += weight * x * advantage;
-      });
+      addObservation(features, advantage, weight);
+    }
+    if (example.hasMotion) {
+      const [first, second] = example.options.filter(({ kind }) => kind === "pile");
+      if (first && second) addObservation(
+        first.features.map((value, index) => value - second.features[index]),
+        first.advantage - second.advantage,
+        weight
+      );
     }
   }
-  // Regularized least squares on already-scaled runtime features.
-  for (let row = 1; row < size; row++) matrix[row][row] += examples.length * 0.003;
+  // Shrink noisy directional coefficients toward those of the live-tested prior.
+  for (let row = 1; row < size; row++) {
+    const name = CENTER_SCAN_FEATURE_NAMES[row];
+    const hasDirectionalPrior = name === "activity" || name === "maxActivity" || name === "pounceActivity";
+    const penalty = examples.length * (hasDirectionalPrior ? 0.02 : 0.003);
+    matrix[row][row] += penalty;
+    if (hasDirectionalPrior) matrix[row][size] += penalty * prior[row];
+  }
   for (let pivot = 0; pivot < size; pivot++) {
     const row = matrix[pivot];
     const scale = row[pivot];
@@ -228,6 +331,14 @@ function fitAdvantage(examples: readonly Example[]): number[] {
 }
 
 function evaluate(examples: readonly Example[], weights: readonly number[]) {
+  return {
+    ...summarizeChoices(examples, weights),
+    quiet: summarizeChoices(examples.filter(({ hasMotion }) => !hasMotion), weights),
+    motion: summarizeChoices(examples.filter(({ hasMotion }) => hasMotion), weights),
+  };
+}
+
+function summarizeChoices(examples: readonly Example[], weights: readonly number[]) {
   const chosen = { play: 0, pile: 0, targeted: 0, full: 0 };
   const oracle = { play: 0, pile: 0, targeted: 0, full: 0 };
   const advantages: number[] = [];
@@ -238,23 +349,25 @@ function evaluate(examples: readonly Example[], weights: readonly number[]) {
     oracle[options[oracleChoice]?.kind ?? "play"]++;
     advantages.push(options[choice]?.advantage ?? 0);
   }
-  return { decisions: examples.length, chosen, oracle, advantageOverAlwaysPlaying: mean(advantages) };
+  return { decisions: examples.length, chosen, oracle, advantageOverAlwaysPlaying: advantages.length ? mean(advantages) : null };
 }
 
-function calibrateScanThreshold(examples: readonly Example[], weights: readonly number[]): number {
-  const choices = examples.flatMap(({ options }) => {
+function calibrateScanThreshold(examples: readonly Example[], weights: readonly number[], quietScanLimit: number): number {
+  const choices = examples.flatMap(({ hasMotion, options }) => {
     const values = options.map(({ features }) => score(features, weights));
     const choice = bestPositive(values);
-    return choice < 0 ? [] : [{ value: values[choice], advantage: options[choice].advantage }];
+    return choice < 0 ? [] : [{ value: values[choice], advantage: options[choice].advantage, hasMotion }];
   }).sort((left, right) => right.value - left.value);
   let bestReturn = 0;
   let bestThreshold = choices[0]?.value ?? 0;
   let totalReturn = 0;
+  let quietScans = 0;
   for (let index = 0; index < choices.length; index++) {
     const choice = choices[index];
     const nextValue = choices[index + 1]?.value ?? 0;
     totalReturn += choice.advantage;
-    if (choice.value > nextValue && totalReturn > bestReturn) {
+    if (!choice.hasMotion) quietScans++;
+    if (quietScans <= quietScanLimit && choice.value > nextValue && totalReturn > bestReturn) {
       bestReturn = totalReturn;
       bestThreshold = (choice.value + nextValue) / 2;
     }

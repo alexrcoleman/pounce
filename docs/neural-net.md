@@ -24,8 +24,9 @@ PPO checkpoint. Its assets are in `shared/models/pounceChampion/`.
 
 In timed games, the room host can enable **Experimental board vision** for
 trained seats. Those bots remember the center pile tops they have read. A new
-Ace marks its slot occupied until they pay for a look. Delayed, coarse motion
-cues carry no rank or suit. A separate learned policy chooses between acting
+Ace marks its slot occupied until they pay for a look. Delayed opponent plays
+create noisy location cues that spread to neighboring piles and fade with time.
+The cues carry no rank or suit. A separate learned policy chooses between acting
 immediately and scanning one pile, a quadrant, or the full center. It considers
 Pounce lanes and tableau plays that can free a Pounce landing spot. The room
 keeps the usual drag speed and shortens the pause after an action to offset some
@@ -36,7 +37,10 @@ is looking during a paid scan. The display shows target piles without revealing
 the bot's remembered cards.
 
 Run `node -r ts-node/register/transpile-only scripts/trainCenterScanPolicy.ts`
-to refit the vision policy on timed rollouts with the current card-playing AI.
+to refit the vision policy on 128 seeded timed deals with the current card-playing
+AI. The trainer compares nearby and alternative piles in the same positions. It
+uses the prior checkpoint stored with the model to calibrate how often the bots
+look during quiet play. Set `SCAN_WORKERS` to collect deals in parallel.
 
 Other formats and fast simulation use the legacy checkpoint at
 `shared/models/pounce-action-ranking-cursor-champion.json`. An explicit

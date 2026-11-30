@@ -9,6 +9,7 @@ import {
   dealRoomHands,
   getReactionDelay,
   getRoomAICenterScans,
+  publishAIReactionBoard,
   setRoomAIBoardAttention,
   startRoomGame,
   tickRoom,
@@ -85,14 +86,16 @@ import { createRoomState } from "./RoomState";
     assert.deepEqual(visibleTops[0], [undefined, undefined, undefined]);
     assert.equal(decisions[0].activity[0], 0, "the live advance has not reached the delayed activity cue");
 
-    room.aiBoard.piles[0].push(card("hearts", 3));
+    const delayedBoard = deepClone(room.aiBoard);
+    delayedBoard.piles[0].push(card("hearts", 3));
     room.board.piles[0].push(card("hearts", 4, 1));
-    room.aiBoard.piles[1].push(card("spades", 3), card("spades", 4), card("spades", 5), card("spades", 6));
-    room.board.piles[1] = room.aiBoard.piles[1].slice();
-    room.aiBoard.piles[2].push(card("diamonds", 1));
-    room.board.piles[2] = room.aiBoard.piles[2].slice();
+    delayedBoard.piles[1].push(card("spades", 3), card("spades", 4), card("spades", 5), card("spades", 6));
+    room.board.piles[1] = delayedBoard.piles[1].slice();
+    delayedBoard.piles[2].push(card("diamonds", 1));
+    room.board.piles[2] = delayedBoard.piles[2].slice();
 
     const startedAt = room.aiCooldowns[0];
+    publishAIReactionBoard(room, delayedBoard, startedAt);
     const waitCount = room.board.ticksSinceMove;
     const tick = tickRoom(room, startedAt);
     const scanEnd = room.aiCooldowns[0];
@@ -116,7 +119,7 @@ import { createRoomState } from "./RoomState";
     assert.deepEqual(unread.map((pile) => pile.length), [1, 1, 1]);
     assert.deepEqual(unread.map(peek), [undefined, undefined, undefined], "neither the Pounce predecessor nor the new Ace is read yet");
     assert.equal(canPlayOnCenterPile(unread[2], card("clubs", 1, 0)), false, "unread occupancy is not an open Ace slot");
-    assert.deepEqual(decisions[1].activity.slice(0, 3), [1, 2, 1], "unread advances provide only coarse activity");
+    assert(decisions[1].activity.slice(0, 3).every((value) => value > 0 && value <= 2));
 
     tickRoom(room, scanEnd - 1);
     assert.deepEqual(visibleTops[0], [undefined, undefined, undefined]);
@@ -130,7 +133,55 @@ import { createRoomState } from "./RoomState";
 
     room.aiCooldowns[1] = Infinity;
     tickRoom(room, room.aiCooldowns[0]);
-    assert.deepEqual(decisions[2].activity.slice(0, 3), [0, 2, 1], "the look clears activity for its own pile only");
+    assert.equal(decisions[2].activity[0], 0, "the look clears earlier cues on the covered pile");
+    assert(decisions[2].activity[1] > 0 && decisions[2].activity[2] > 0, "other piles retain their earlier cues");
+  });
+}
+
+{
+  const room = createVisionRoom(true);
+  room.board.piles[2] = [card("diamonds", 1)];
+  room.board.pileLocs[0] = [0.49, 0.49, 0];
+  room.board.pileLocs[1] = [0.51, 0.49, 0];
+  room.board.pileLocs[2] = [0.98, 0.98, 0];
+  room.aiBoard = deepClone(room.board);
+  const decisions: CenterScanDecision[] = [];
+  const decideAt = (now: number) => {
+    room.aiCooldowns[0] = now;
+    tickRoom(room, now);
+    const decision = decisions.at(-1);
+    assert(decision);
+    return decision;
+  };
+
+  withAISelectors((decision) => {
+    decisions.push(decision);
+    return undefined;
+  }, () => ({ type: "wait" }), () => {
+    const start = room.aiCooldowns[0];
+    room.board.piles[0].push(card("hearts", 3));
+    assert.deepEqual(decideAt(start).activity.slice(0, 3), [0, 0, 0]);
+
+    const perceivedAt = start + getReactionDelay(room);
+    const delayedBoard = deepClone(room.board);
+    publishAIReactionBoard(room, delayedBoard, perceivedAt);
+    const first = decideAt(perceivedAt);
+    const nearby = first.activity[1];
+    assert(nearby > 0 && nearby < 2 && !Number.isInteger(nearby));
+    assert(nearby > first.activity[2], "nearby activity crosses the quadrant boundary and weakens with distance");
+    assert.deepEqual(first.board.piles.slice(0, 3).map(peek), [undefined, undefined, undefined]);
+
+    const later = perceivedAt + 400;
+    const faded = decideAt(later).activity;
+    assert(faded[1] > 0 && faded[1] < nearby, "cue strength fades with elapsed time");
+    publishAIReactionBoard(room, deepClone(delayedBoard), later);
+    assert.deepEqual(decideAt(later).activity, faded, "publishing the same placements does not re-sample the cue");
+
+    const secondCueAt = later + getReactionDelay(room);
+    room.board.piles[0].push(card("hearts", 4, 1));
+    publishAIReactionBoard(room, deepClone(room.board), secondCueAt);
+    assert.deepEqual(decideAt(secondCueAt + 1801).activity.slice(0, 3), [0, 0, 0],
+      "the cue expires from publication even when the bot makes no intervening decision");
   });
 }
 

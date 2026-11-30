@@ -12,39 +12,75 @@ export type AICenterScan = {
 
 // A sparse pile records occupancy without inventing a card identity or a legal Ace slot.
 const unreadPile = new Array<CardState>(1);
+const ACTIVITY_LIFETIME_MS = 1800;
+const ACTIVITY_POSITION_NOISE = 0.13;
+const ACTIVITY_SPREAD = 0.17;
+const RANDOM_RANGE = 2 ** 32;
+
+type ActivityPulse = { x: number; y: number; heardAt: number };
 
 export class AICenterAttention {
   private piles: CardState[][];
   private ages: number[];
   private heardLengths: number[];
-  private opponentPlays: number[];
+  private lastReadAt: number[];
+  private activityPulses: ActivityPulse[] = [];
+  private noiseState: number;
   private scanning?: Readonly<Pick<CenterScanOption, "kind" | "piles"> & { endsAt?: number }>;
   private focusedPile: number | undefined;
 
-  constructor(board: Pick<BoardState, "piles">) {
+  constructor(board: Pick<BoardState, "piles">, noiseSeed = 0) {
     this.piles = board.piles.map((pile) => pile.length ? unreadPile : []);
     this.ages = board.piles.map(() => 0);
     this.heardLengths = board.piles.map((pile) => pile.length);
-    this.opponentPlays = board.piles.map(() => 0);
+    this.lastReadAt = board.piles.map(() => -Infinity);
+    this.noiseState = noiseSeed >>> 0;
   }
 
   clone(): AICenterAttention {
-    const copy = new AICenterAttention({ piles: this.piles });
+    const copy = new AICenterAttention({ piles: this.piles }, this.noiseState);
     copy.piles = this.piles.slice();
     copy.ages = this.ages.slice();
     copy.heardLengths = this.heardLengths.slice();
-    copy.opponentPlays = this.opponentPlays.slice();
+    copy.lastReadAt = this.lastReadAt.slice();
+    copy.activityPulses = this.activityPulses.slice();
     copy.scanning = this.scanning;
     copy.focusedPile = this.focusedPile;
     return copy;
+  }
+
+  hearBoard(delayedBoard: BoardState, seat: number, heardAt: number): void {
+    this.activityPulses = this.activityPulses.filter((pulse) => heardAt - pulse.heardAt < ACTIVITY_LIFETIME_MS);
+    delayedBoard.piles.forEach((pile, index) => {
+      const heardLength = this.heardLengths[index] ?? 0;
+      if (pile.length <= heardLength) return;
+      this.heardLengths[index] = pile.length;
+      const location = delayedBoard.pileLocs[index];
+      if (!location) return;
+      for (const card of pile.slice(heardLength)) {
+        if (!card || card.player === seat) continue;
+        // Draw one noisy point per audible placement, independent of motor timing.
+        // Keeping the sampled point stable prevents triangulation by repeated decisions.
+        const radius = ACTIVITY_POSITION_NOISE * Math.sqrt(-2 * Math.log(this.nextNoise()));
+        const angle = 2 * Math.PI * this.nextNoise();
+        this.activityPulses.push({
+          x: location[0] + radius * Math.cos(angle),
+          y: location[1] + radius * Math.sin(angle),
+          heardAt,
+        });
+      }
+    });
   }
 
   observe(
     delayedBoard: BoardState,
     player: BoardState["players"][number],
     hands: readonly CursorState[],
-    seat: number
+    seat: number,
+    now: number
   ) {
+    // Room publication handles timed cues. Also accept a snapshot passed directly to observation.
+    this.hearBoard(delayedBoard, seat, now);
     const scanned = new Set(this.scanning?.piles);
     this.scanning = undefined;
     const focusedPiles = new Set(Array.from(scanned));
@@ -52,14 +88,9 @@ export class AICenterAttention {
     for (let index = 0; index < this.piles.length; index++) {
       const delayedPile = delayedBoard.piles[index];
       if (!delayedPile) continue;
-      if (delayedPile.length > this.heardLengths[index]) {
-        const plays = delayedPile.slice(this.heardLengths[index]).filter((card) => card.player !== seat).length;
-        this.opponentPlays[index] = Math.min(3, this.opponentPlays[index] + plays);
-        this.heardLengths[index] = delayedPile.length;
-      }
       if (scanned.has(index)) {
         if (delayedPile.length >= this.piles[index].length) this.piles[index] = delayedPile.slice();
-        this.opponentPlays[index] = 0;
+        this.lastReadAt[index] = now;
         this.ages[index] = 0;
       } else if (!this.piles[index].length && delayedPile.length > 0) {
         this.piles[index] = unreadPile;
@@ -88,8 +119,10 @@ export class AICenterAttention {
       hands: visibleHands,
       focusedPiles,
       ages: this.ages.slice(),
-      // A sound/motion cue carries no precise count, suit, rank, or card owner.
-      activity: this.opponentPlays.map((count) => count === 3 ? 2 : Number(count > 0)),
+      activity: this.piles.map((pile, index) => {
+        const location = delayedBoard.pileLocs[index];
+        return pile.length && location ? this.activityAt(location, this.lastReadAt[index], now) : 0;
+      }),
       finishedScan: scanned.size > 0,
     };
   }
@@ -138,13 +171,31 @@ export class AICenterAttention {
     this.focusedPile = move?.type === "c2c" ? move.dest : undefined;
   }
 
-  observeTarget(board: BoardState, index: number): void {
+  observeTarget(board: BoardState, index: number, now: number): void {
     const pile = board.piles[index];
     if (!pile) return;
     this.piles[index] = pile.slice();
     this.heardLengths[index] = Math.max(this.heardLengths[index], pile.length);
     this.ages[index] = 0;
-    this.opponentPlays[index] = 0;
+    this.lastReadAt[index] = now;
     this.focusedPile = index;
+  }
+
+  private activityAt([x, y]: readonly number[], lastReadAt: number, now: number): number {
+    let activity = 0;
+    for (const pulse of this.activityPulses) {
+      if (pulse.heardAt <= lastReadAt) continue;
+      const elapsed = now - pulse.heardAt;
+      if (elapsed < 0 || elapsed >= ACTIVITY_LIFETIME_MS) continue;
+      const distanceSquared = (x - pulse.x) ** 2 + (y - pulse.y) ** 2;
+      const proximity = Math.exp(-distanceSquared / (2 * ACTIVITY_SPREAD ** 2));
+      activity += proximity * (1 - elapsed / ACTIVITY_LIFETIME_MS);
+    }
+    return Math.min(2, activity);
+  }
+
+  private nextNoise(): number {
+    this.noiseState = (Math.imul(1664525, this.noiseState) + 1013904223) >>> 0;
+    return (this.noiseState + 1) / (RANDOM_RANGE + 1);
   }
 }

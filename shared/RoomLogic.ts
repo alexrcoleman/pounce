@@ -164,13 +164,13 @@ export function tickRoom(room: RoomState, now = Date.now()): RoomTickResult {
       const usesDelayedAIVisibility = !room.settings.simulationMode;
       const isTrained = !player.isSpectating && getAIPlayerResolvedMode(board, index, room.settings.aiMode) === "trained";
       const attention = usesDelayedAIVisibility && room.settings.aiBoardAttention && isTrained
-        ? getRoomCenterAttention(room, index) : undefined;
+        ? getRoomCenterAttention(room, index, now) : undefined;
       const hand = (room.hands[index] = room.hands[index] ?? {});
       if (usesDelayedAIVisibility) {
         if (!attention) rememberAIActiveCenterPile(room, index, now);
         if (pauseObsoleteAICenterDrag(room, index)) {
           if (attention && isCardCursorLocation(hand.location)) {
-            attention.observeTarget(board, getCenterPileIndexContainingCard(board, hand.location));
+            attention.observeTarget(board, getCenterPileIndexContainingCard(board, hand.location), now);
           }
           aiCooldowns[index] = now + getAIRetargetDelay(room);
           continue;
@@ -181,7 +181,7 @@ export function tickRoom(room: RoomState, now = Date.now()): RoomTickResult {
       if (!move) {
         const hands = usesDelayedAIVisibility
           ? board.players.map((_, seat) => seat === index ? hand : aiHands[seat] ?? {}) : aiHands;
-        const observation = attention?.observe(room.aiBoard, player, hands, index);
+        const observation = attention?.observe(room.aiBoard, player, hands, index, now);
         if (observation?.finishedScan) aiCenterScansChanged = true;
         if (attention && observation && !observation.finishedScan) {
           const options = attention.getScanOptions(observation.board, observation.focusedPiles);
@@ -212,7 +212,7 @@ export function tickRoom(room: RoomState, now = Date.now()): RoomTickResult {
         usesDelayedAIVisibility &&
         pauseObsoleteAICenterMove(room, index, move)
       ) {
-        if (attention && move.type === "c2c") attention.observeTarget(board, move.dest);
+        if (attention && move.type === "c2c") attention.observeTarget(board, move.dest, now);
         hasHandUpdate = true;
         aiCooldowns[index] = now + getAIRetargetDelay(room);
         continue;
@@ -222,7 +222,7 @@ export function tickRoom(room: RoomState, now = Date.now()): RoomTickResult {
         ? executeMove(board, index, actionMove ?? move, hand, now)
         : null;
       if (attention && actionMove?.type === "c2c" && (moveResult?.boardChanged || !moveResult)) {
-        attention.observeTarget(board, actionMove.dest);
+        attention.observeTarget(board, actionMove.dest, now);
       }
       if (champion && move) {
         observePounceChampionMove(champion, index, actionMove ?? move, moveResult, championSeat != null);
@@ -471,13 +471,14 @@ function getVisibleBoard(
   return visibleBoard;
 }
 
-function getRoomCenterAttention(room: RoomState, seat: number): AICenterAttention {
+function getRoomCenterAttention(room: RoomState, seat: number, now: number): AICenterAttention {
   let memory = centerAttentionByRoom.get(room);
   if (memory?.board !== room.board) {
     memory = { board: room.board, seats: [] };
     centerAttentionByRoom.set(room, memory);
   }
-  return memory.seats[seat] ?? (memory.seats[seat] = new AICenterAttention(room.aiBoard));
+  const noiseSeed = Math.floor(now * 1024) + Math.imul(seat + 1, 0x9e3779b9);
+  return memory.seats[seat] ?? (memory.seats[seat] = new AICenterAttention(room.aiBoard, noiseSeed));
 }
 
 export function getRoomAICenterScans(room: RoomState, now = Date.now()): AICenterScan[] {
@@ -973,8 +974,16 @@ export function scheduleAIReactionBoard(room: RoomState): void {
   const visibleBoard = deepClone(room.board);
   const retargetPauses = room.aiCenterRetargetPauses;
   setTimeout(() => {
-    if (room.aiCenterRetargetPauses === retargetPauses) room.aiBoard = visibleBoard;
+    if (room.aiCenterRetargetPauses === retargetPauses) publishAIReactionBoard(room, visibleBoard, Date.now());
   }, getReactionDelay(room));
+}
+
+export function publishAIReactionBoard(room: RoomState, visibleBoard: BoardState, perceivedAt: number): void {
+  room.aiBoard = visibleBoard;
+  const memory = centerAttentionByRoom.get(room);
+  if (memory?.board !== room.board || !room.settings.aiBoardAttention || room.settings.simulationMode ||
+      !room.board.isActive || room.board.isPaused) return;
+  memory.seats.forEach((attention, seat) => attention.hearBoard(visibleBoard, seat, perceivedAt));
 }
 
 type StartRoomGameOptions = {
