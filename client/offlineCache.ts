@@ -1,6 +1,6 @@
 import { OFFLINE_STATIC_ASSETS } from "../shared/gameAssets";
 
-const OFFLINE_CACHE_NAME = "pounce-offline-v24";
+const OFFLINE_CACHE_NAME = "pounce-offline-v25";
 const OFFLINE_PAGES = ["/", "/offline", "/lan"];
 const STATIC_ASSETS = OFFLINE_STATIC_ASSETS;
 

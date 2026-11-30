@@ -26,30 +26,37 @@ export const CENTER_SCAN_FEATURE_NAMES = [
   "tableau", "stock", "nearFinish", "stockExhausted", "blockedOpportunity", "blockedFull",
   "singlePile", "unread", "unreadWithTwo", "unreadWithLowPounce", "activity", "maxActivity",
   "pounceOpportunity", "pounceActivity", "wasteOpportunity", "pounceSetupOpportunity",
+  "pounceOneAwayActivity", "singlePounceOneAwayActivity",
 ] as const;
 
-const modelFeatureNames: readonly string[] = model.featureNames;
-const modelWeights = CENTER_SCAN_FEATURE_NAMES.map((name) => model.weights[modelFeatureNames.indexOf(name)] ?? 0);
+const chooseBundledScan = createCenterScanChooser(model);
 
 export function getCenterScanFeatures(decision: CenterScanDecision, option: CenterScanOption): number[] {
   return getFeaturesForOption(getScanContext(decision), option);
 }
 
 export function chooseCenterScan(decision: CenterScanDecision): CenterScanOption | undefined {
-  const context = getScanContext(decision);
-  // Complete an already staged play before choosing a new look.
-  if (context.stagedPounce) return;
-  let best: CenterScanOption | undefined;
-  let bestValue = 0;
-  for (const option of decision.options) {
-    const features = getFeaturesForOption(context, option);
-    const value = modelWeights.reduce((sum, weight, index) => sum + weight * features[index], 0);
-    if (value > bestValue) {
-      best = option;
-      bestValue = value;
+  return chooseBundledScan(decision);
+}
+
+export function createCenterScanChooser(model: { featureNames: readonly string[]; weights: readonly number[] }) {
+  const weights = CENTER_SCAN_FEATURE_NAMES.map((name) => model.weights[model.featureNames.indexOf(name)] ?? 0);
+  return (decision: CenterScanDecision): CenterScanOption | undefined => {
+    const context = getScanContext(decision);
+    // Complete an already staged play before choosing a new look.
+    if (context.stagedPounce) return;
+    let best: CenterScanOption | undefined;
+    let bestValue = 0;
+    for (const option of decision.options) {
+      const features = getFeaturesForOption(context, option);
+      const value = weights.reduce((sum, weight, index) => sum + weight * features[index], 0);
+      if (value > bestValue) {
+        best = option;
+        bestValue = value;
+      }
     }
-  }
-  return best;
+    return best;
+  };
 }
 
 type Source = { card: CardState; kind: "pounce" | "waste" | "tableau"; opensPounce: boolean };
@@ -95,13 +102,15 @@ function getFeaturesForOption(context: ReturnType<typeof getScanContext>, option
   let totalActivity = 0;
   let maxActivity = 0;
   let pounceActivity = 0;
+  let pounceOneAwayActivity = 0;
   const opportunities = sources.map(() => 0);
   for (const index of option.piles) {
     const pile = board.piles[index];
     const top = peek(pile);
     if (!pile.length || top?.value === 13) continue;
     const age = Math.min(1, (ages[index] ?? 0) / 6);
-    const motion = (activity[index] ?? 0) / 2;
+    const localActivity = activity[index] ?? 0;
+    const motion = localActivity / 2;
     lanes++;
     totalAge += age;
     maxAge = Math.max(maxAge, age);
@@ -110,6 +119,10 @@ function getFeaturesForOption(context: ReturnType<typeof getScanContext>, option
     if (!top) {
       unread++;
       continue;
+    }
+    // Use the remembered rank and the soft cue independently of the actual pile top.
+    if (!pounceCenter && pounce?.suit === top.suit && pounce.value === top.value + 2) {
+      pounceOneAwayActivity = Math.max(pounceOneAwayActivity, Math.min(1, localActivity));
     }
     sources.forEach((source, sourceIndex) => {
       const { card, kind } = source;
@@ -128,15 +141,17 @@ function getFeaturesForOption(context: ReturnType<typeof getScanContext>, option
   const totalOpportunity = opportunities.reduce((sum, chance, index) => sources[index].kind === "pounce" ? sum : sum + chance, 0);
   const blocked = !pounceCenter && !pounceTableau && ordinaryCenter.length === 0 && !tableau;
   const full = Number(option.kind === "full");
+  const single = Number(option.kind === "pile");
   return [
     1, full, option.cost / 2000, lanes / 8, lanes ? totalAge / lanes : 0, maxAge,
     bestFor((source) => source.kind !== "pounce"), totalOpportunity / 3, stalePlayable / 3, duplicateCoverage / 3,
     ordinaryCenter.length / 5, fresh.length / 5, Number(pounceCenter), Number(pounceTableau),
     Number(tableau), player.deck.length / 36, Number(player.pounceDeck.length <= 2),
     Number(player.deck.length === 0), Number(blocked) * totalOpportunity, Number(blocked) * full,
-    Number(option.kind === "pile"), unread / 4, unread / 4 * Number(sources.some(({ card }) => card.value === 2)),
+    single, unread / 4, unread / 4 * Number(sources.some(({ card }) => card.value === 2)),
     unread / 4 * Number(pounce != null && pounce.value >= 2 && pounce.value <= 4), totalActivity / 4, maxActivity,
     bestFor((source) => source.kind === "pounce"), pounceActivity, bestFor((source) => source.kind === "waste"),
     bestFor((source) => source.opensPounce),
+    pounceOneAwayActivity, single * pounceOneAwayActivity,
   ];
 }
