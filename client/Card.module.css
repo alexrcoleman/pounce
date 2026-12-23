@@ -15,7 +15,7 @@
     translate(var(--x), var(--y))
     scale(var(--s), var(--s))
     translate(27.5px, 38.5px)
-    rotate(var(--r))
+    rotate(var(--landing-angle, var(--r)))
     translate(-27.5px, -38.5px);
   will-change: transform, opacity;
   border-radius: 3px;
