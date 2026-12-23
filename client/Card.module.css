@@ -6,7 +6,8 @@
     transform var(--card-transition-duration, 0.5s)
       var(--card-transition-easing, ease-in-out)
       var(--card-transition-delay, 0ms),
-    opacity 0.25s ease-in-out var(--card-transition-delay, 0ms),
+    opacity var(--card-fade-duration, 0.25s) ease-in-out
+      var(--card-transition-delay, 0ms),
     outline 0.1s ease-in-out;
   user-select: none;
   contain: layout style;
