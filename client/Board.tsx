@@ -139,24 +139,20 @@ function useIsBoardAcceptingMoves(
   state: SocketState,
   board: BoardState
 ): boolean {
-  const [, requestBoardAcceptingMovesCheck] = useState(0);
+  const [check, requestBoardAcceptingMovesCheck] = useState(0);
   const estimatedServerTime = getEstimatedServerTimeUntracked(state);
+  const active = board.isActive && !board.isPaused;
+  const starting = isRoundStartPending(board, estimatedServerTime);
+  const endsAt = board.pendingPounce?.endsAt;
   const isAcceptingMoves =
-    board.isActive &&
-    !board.isPaused &&
-    !isRoundStartPending(board, estimatedServerTime) &&
-    !state.isGameOver;
-  const roundStartsAt = board.roundStartsAt ?? null;
-  const nextCheckAt =
-    board.isActive &&
-    !board.isPaused &&
-    roundStartsAt != null &&
-    estimatedServerTime < roundStartsAt
-      ? roundStartsAt
-      : null;
+    active &&
+    !starting &&
+    (endsAt != null ? estimatedServerTime < endsAt : !state.isGameOver);
+  const nextCheckAt = starting ? board.roundStartsAt : endsAt;
+  const needsCheck = active && (starting || isAcceptingMoves);
 
   useEffect(() => {
-    if (nextCheckAt == null) {
+    if (!needsCheck || nextCheckAt == null) {
       return;
     }
 
@@ -165,7 +161,7 @@ function useIsBoardAcceptingMoves(
       Math.max(0, nextCheckAt - getEstimatedServerTimeUntracked(state))
     );
     return () => window.clearTimeout(timeoutId);
-  }, [nextCheckAt, state]);
+  }, [check, needsCheck, nextCheckAt, state]);
 
   return isAcceptingMoves;
 }

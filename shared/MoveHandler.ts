@@ -71,7 +71,7 @@ export function isBoardAcceptingMoves(
     board.isActive &&
     !board.isPaused &&
     !isRoundStartPending(board, now) &&
-    !isGameOver(board)
+    !isGameOver(board, now)
   );
 }
 
@@ -291,6 +291,16 @@ export function executeMove(
     }
     if (!moveResult.boardChanged) {
       return moveResult;
+    }
+
+    // Capture the first finish at move time, even if another player finishes
+    // before the next room tick. Later moves cannot extend the deadline.
+    if (
+      board.pounceGraceMs &&
+      !board.pendingPounce &&
+      player.pounceDeck.length === 0
+    ) {
+      board.pendingPounce = { playerIndex, endsAt: now + board.pounceGraceMs };
     }
 
     player.currentPoints =

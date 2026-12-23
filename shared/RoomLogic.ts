@@ -94,6 +94,7 @@ export type RoomTickResult = {
 
 export const DISCONNECTED_PLAYER_TIMEOUT_MS = 5 * 60 * 1000;
 export const STUCK_BOARD_ROTATION_TICKS = 100;
+const POUNCE_GRACE_MS = 1000;
 const AI_PILE_KNOWLEDGE_MIN_DURATION_MS = 3000;
 const AI_PILE_KNOWLEDGE_REACTION_MULTIPLIER = 2;
 const AI_OBSOLETE_TARGET_RECONSIDER_DELAY_RATIO = 0.45;
@@ -141,9 +142,12 @@ export function tickRoom(room: RoomState, now = Date.now()): RoomTickResult {
   }
   if (!board.isActive || board.isPaused || isRoundStartPending(board, now)) {
     // no-op
-  } else if (isGameOver(board)) {
+  } else if (isGameOver(board, now)) {
     aiCenterScansChanged = centerAttentionByRoom.has(room);
-    roundAnalysisSnapshots = takeRoundAnalysisSnapshots(room, now);
+    roundAnalysisSnapshots = takeRoundAnalysisSnapshots(
+      room,
+      board.pendingPounce?.endsAt ?? now
+    );
     scoreBoard(board);
     clearRoomStuckPlayers(room);
     hasUpdate = true;
@@ -370,7 +374,7 @@ export function getNextRoomSimulationTickTime(
   if (startsAt != null && currentNow < startsAt) {
     return startsAt;
   }
-  if (startsAt != null || isGameOver(room.board)) {
+  if (startsAt != null || isGameOver(room.board, currentNow)) {
     return currentNow;
   }
 
@@ -416,6 +420,7 @@ function shouldAutoRotateDecks(board: BoardState): boolean {
   return (
     board.isActive &&
     !board.isPaused &&
+    !board.pendingPounce &&
     board.ticksSinceMove >= STUCK_BOARD_ROTATION_TICKS
   );
 }
@@ -485,7 +490,7 @@ export function getRoomAICenterScans(room: RoomState, now = Date.now()): AICente
   const { board, settings } = room;
   const memory = centerAttentionByRoom.get(room);
   if (memory?.board !== board || !settings.aiBoardAttention || settings.simulationMode ||
-      !board.isActive || board.isPaused || board.roundStartsAt != null || isGameOver(board)) return [];
+      !board.isActive || board.isPaused || board.roundStartsAt != null || isGameOver(board, now)) return [];
 
   const scans: AICenterScan[] = [];
   memory.seats.forEach((attention, seat) => {
@@ -1005,6 +1010,7 @@ export function startRoomGame(
   }
   clearRoomStuckPlayers(room);
   startGame(room);
+  room.board.pounceGraceMs = getRoomPounceGraceMs(room);
   clearPlayersReadyForRound(room.board);
   room.handUpdateVersions = [];
   room.lastRoundAnalysis = null;
@@ -1056,6 +1062,12 @@ export function completeRoundStartCountdown(
 
 function getRoomStartCountdownDurationMs(room: RoomState): number {
   return room.autoStart ? 0 : ROUND_START_COUNTDOWN_MS / room.timescale;
+}
+
+function getRoomPounceGraceMs(room: RoomState): number | undefined {
+  return room.timescale === 1 && !room.settings.simulationMode
+    ? POUNCE_GRACE_MS
+    : undefined;
 }
 
 function getAIOpeningMoveCooldown(room: RoomState, now: number): number {
@@ -1275,7 +1287,7 @@ export function setRoomPaused(
     return true;
   }
 
-  if (room.board.isPaused === isPaused) {
+  if (room.board.pendingPounce || room.board.isPaused === isPaused) {
     return false;
   }
 
@@ -1380,6 +1392,7 @@ export function setRoomFairHandRotation(
 }
 
 export function setRoomAILevel(room: RoomState, speed: number): void {
+  if (room.board.pendingPounce) return;
   const isSimulationMode = speed === SIMULATION_AI_LEVEL;
   if (room.settings.simulationMode !== isSimulationMode) {
     resetAICursorVisibility(room);
@@ -1411,6 +1424,9 @@ export function setRoomAILevel(room: RoomState, speed: number): void {
     room.aiSpeed = getAISpeedMultiplier(normalizedLevel);
     room.settings.aiSpeed = normalizedLevel;
     room.settings.simulationMode = false;
+  }
+  if (room.board.isActive) {
+    room.board.pounceGraceMs = getRoomPounceGraceMs(room);
   }
   clearPlayersReadyForRound(room.board);
 }

@@ -25,7 +25,7 @@ export type PounceChampionRound = {
 export function preparePounceChampionRound(room: RoomState, now: number, enabled: boolean) {
   const { board, settings } = room;
   if (!enabled || settings.simulationMode || settings.aiMode === "fixed" || !board.isActive ||
-      !board.isDealt || board.roundStartsAt != null || isGameOver(board) || !supportsPounceChampion(board) ||
+      !board.isDealt || board.roundStartsAt != null || isGameOver(board, now) || !supportsPounceChampion(board) ||
       !board.players.some((player, seat) => !player.isSpectating && player.socketId == null &&
         getAIPlayerResolvedMode(board, seat, settings.aiMode) === "trained")) {
     rounds.delete(room);

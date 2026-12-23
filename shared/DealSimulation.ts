@@ -689,6 +689,9 @@ function runDealSimulationTrial(
 
   board.isActive = true;
   board.isPaused = false;
+  // Analysis starts from a live snapshot, but trials have no real-time clock.
+  board.pounceGraceMs = undefined;
+  board.pendingPounce = undefined;
   board.players.forEach((player, playerIndex) => {
     if (activePlayerIndices.includes(playerIndex)) {
       player.socketId = null;

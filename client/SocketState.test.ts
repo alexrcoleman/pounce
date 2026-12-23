@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 
 import type { BoardState, CardState } from "../shared/GameUtils";
 import { createRoomState } from "../shared/RoomState";
+import { startRoomGame } from "../shared/RoomLogic";
 import { executeMove } from "../shared/MoveHandler";
 import type { Move } from "../shared/MoveHandler";
 import type { RoomAction } from "../shared/SocketTypes";
@@ -9,6 +10,44 @@ import deepClone from "../shared/deepClone";
 import SocketState from "./SocketState";
 
 const cycleMove: Move = { type: "cycle" };
+
+for (const firstSeat of [0, 1]) {
+  const room = createRoomState(2);
+  const { board, settings } = room;
+  board.players[0].socketId = "socket";
+  board.isDealt = true;
+  board.players.forEach((player, seat) => {
+    player.pounceDeck = [{ player: seat, value: 7, suit: "hearts" }];
+  });
+  startRoomGame(room, 0, { countdownMs: 0 });
+  const state = createConnectedState(board, settings);
+  const move: Move = { type: "c2s", source: "pounce", dest: 0 };
+  const optimistic = state.createOptimisticMove(move);
+  assert.equal(state.board?.pendingPounce?.playerIndex, 0);
+  assert.equal(state.serverBoard?.pendingPounce, undefined);
+
+  // A delayed response can either confirm our own finish or reveal that a
+  // rival finished first. Both boards must adopt the server's clock and order.
+  const finish = (seat: number, time: number, revision: number) => {
+    assert.equal(state.onRoomAction({
+      type: "move",
+      actionId: seat === 0 ? optimistic.actionId : "rival",
+      playerIndex: seat,
+      move,
+      time,
+      revision,
+    }), "applied");
+  };
+  finish(firstSeat, 5000, 1);
+  const expected = { playerIndex: firstSeat, endsAt: 6000 };
+  assert.deepEqual(state.board?.pendingPounce, expected);
+  assert.equal(state.isGameOver, false);
+  finish(1 - firstSeat, 5999, 2);
+  assert.deepEqual(state.board?.pendingPounce, expected);
+  assert.deepEqual(state.serverBoard?.pendingPounce, expected);
+  assert.deepEqual(state.board?.players.map((player) => player.pounceDeck.length), [0, 0]);
+  assert.equal(state.pendingMoves.length, 0);
+}
 
 {
   const { board, settings } = createTestRoomBoard();

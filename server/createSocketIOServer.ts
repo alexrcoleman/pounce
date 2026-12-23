@@ -250,9 +250,14 @@ export default function createSocketIOServer() {
         return;
       }
       const room = getRoom(user.currentRoom);
-      const didCompleteCountdown = completeRoundStartCountdown(room);
+      const acceptedAt = Date.now();
+      const didCompleteCountdown = completeRoundStartCountdown(room, acceptedAt);
       const board = room.board;
-      const blockedReason = getBlockedMoveReason(board, board.players[pid]);
+      const blockedReason = getBlockedMoveReason(
+        board,
+        board.players[pid],
+        acceptedAt
+      );
       if (blockedReason) {
         if (didCompleteCountdown) {
           markRoomUpdated(user.currentRoom);
@@ -268,7 +273,7 @@ export default function createSocketIOServer() {
         return;
       }
       const actionMove = resolveMoveForBoard(board, pid, args.payload);
-      const result = executeMove(board, pid, actionMove);
+      const result = executeMove(board, pid, actionMove, undefined, acceptedAt);
       if (result == null) {
         if (didCompleteCountdown) {
           markRoomUpdated(user.currentRoom);
@@ -283,7 +288,6 @@ export default function createSocketIOServer() {
         });
         return;
       }
-      const acceptedAt = Date.now();
       recordRoundSnapshot(room, "move", acceptedAt, pid, actionMove);
       if (result.boardChanged && isProductiveMove(actionMove)) {
         clearRoomStuckPlayers(room);
@@ -522,6 +526,7 @@ export default function createSocketIOServer() {
       }
 
       const room = getRoom(user.currentRoom);
+      if (room.board.pendingPounce) return;
       rotateRoomDecks(room);
       clearRoomStuckPlayers(room);
       recordRoundSnapshot(room, "manual_rotate", Date.now());
@@ -987,7 +992,8 @@ function isHost(board: BoardState, socketId: string) {
 
 function getBlockedMoveReason(
   board: BoardState,
-  player: PlayerState | undefined
+  player: PlayerState | undefined,
+  now: number
 ): string | null {
   if (!board.isActive) {
     return board.pouncer != null
@@ -997,10 +1003,10 @@ function getBlockedMoveReason(
   if (board.isPaused) {
     return "The game is paused.";
   }
-  if (isRoundStartPending(board)) {
+  if (isRoundStartPending(board, now)) {
     return "The round is starting.";
   }
-  if (isGameOver(board)) {
+  if (isGameOver(board, now)) {
     return "The round is already over.";
   }
   if (player?.isSpectating) {

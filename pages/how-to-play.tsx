@@ -54,7 +54,7 @@ const playRules = [
   "Move a visible work-pile card, the top waste card, or the top Pounce card to the center whenever it fits a foundation.",
   "Move cards or ordered runs between your own work piles when they fit. An ordered run must include the last visible card of the stack you are moving from, and empty work-pile spaces can help you free blocked Pounce cards.",
   "Keep flipping through your stock three cards at a time. When the stock runs out, turn the waste pile back over and continue.",
-  "When a player empties the Pounce pile, the round ends. In Pounce Online, that happens automatically.",
+  "The first player to empty their Pounce pile gets the Pounce. In real-time games, everyone has one more second to make final plays before scoring.",
 ];
 
 const tips = [

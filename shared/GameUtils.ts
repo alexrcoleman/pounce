@@ -83,7 +83,11 @@ export type PlayerState = {
   scores: (number | null)[];
 };
 export type BoardState = {
+  /** Set only after scoring, when the end-of-round sequence can start. */
   pouncer?: number;
+  /** Real-time rooms enable this when starting a round. */
+  pounceGraceMs?: number;
+  pendingPounce?: { playerIndex: number; endsAt: number };
   isActive: boolean;
   isDealt: boolean;
   isPaused: boolean;
@@ -294,11 +298,17 @@ export function removePlayer(board: BoardState, ...indices: number[]) {
   resetBoard(board);
 }
 
-export function isGameOver(board: BoardState) {
-  return (
-    board.players.find((p) => !p.isSpectating && p.pounceDeck.length === 0) !=
-    null
+export function getPouncerIndex(board: BoardState): number {
+  const pouncer = board.pendingPounce?.playerIndex ?? board.pouncer;
+  return pouncer ?? board.players.findIndex(
+    (p) => !p.isSpectating && p.pounceDeck.length === 0
   );
+}
+
+export function isGameOver(board: BoardState, now?: number): boolean {
+  return board.pendingPounce
+    ? (now ?? Date.now()) >= board.pendingPounce.endsAt
+    : getPouncerIndex(board) >= 0;
 }
 
 function updateQueuedHands(
@@ -390,6 +400,8 @@ export function resetBoard(boardState: BoardState, decks?: CardState[][]) {
   boardState.ticksSinceMove = 0;
   boardState.ticksSinceNonWaitMove = 0;
   boardState.pouncer = undefined;
+  boardState.pounceGraceMs = undefined;
+  boardState.pendingPounce = undefined;
   boardState.isDealt = false;
   boardState.isPaused = false;
   boardState.roundStartsAt = undefined;
@@ -427,14 +439,13 @@ export function rotateDecks(board: BoardState) {
 }
 
 export function scoreBoard(board: BoardState) {
-  const pouncer = board.players.findIndex(
-    (p) => !p.isSpectating && p.pounceDeck.length === 0
-  );
+  board.pouncer = getPouncerIndex(board);
+  board.pendingPounce = undefined;
+  board.pounceGraceMs = undefined;
   board.isActive = false;
   board.isDealt = false;
   board.isPaused = false;
   board.roundStartsAt = undefined;
-  board.pouncer = pouncer;
   board.players.forEach((player) => {
     player.isReadyForRound = false;
     if (!player.isSpectating) {
