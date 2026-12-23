@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { stackGap } from "./cardLayout";
 import CardFace from "./CardFace";
 import { useDragHandoff } from "./DragGhost";
+import useDropFeedback from "./useDropFeedback";
 import React from "react";
 import { CardDnDItem, SourceType } from "./CardDnDItem";
 import joinClasses from "./joinClasses";
@@ -244,6 +245,16 @@ const CardContentMemo = observer(function CardContent({
     geometry,
     isAnimatingRoundEnd || roundEndPresentation != null
   );
+  const bodyRef = useDropFeedback(
+    cardRef,
+    card,
+    location,
+    geometry,
+    isDragging,
+    card.player === activePlayerIndex &&
+      !isAnimatingRoundEnd &&
+      roundEndPresentation == null
+  );
   drag(cardRef);
   const visualOpacity =
     roundEndPresentation?.opacity ??
@@ -327,6 +338,7 @@ const CardContentMemo = observer(function CardContent({
       ref={cardRef}
     >
       <div
+        ref={bodyRef}
         className={joinClasses(
           styles.body,
           shouldAnimateFlip && styles.bodyAnimatedFlip,

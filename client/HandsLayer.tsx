@@ -187,6 +187,7 @@ export default observer(function HandsLayer() {
             previewPile={
               target?.type === "field_stack" ? target.stackIndex : null
             }
+            playerName={board.players[index].name}
             cards={getCursorItemCards(hand)}
             x={cursorGeometry.centerX}
             y={cursorGeometry.centerY}

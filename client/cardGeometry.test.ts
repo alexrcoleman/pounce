@@ -1,14 +1,19 @@
 import assert from "node:assert/strict";
+import type { BoardState } from "../shared/GameUtils";
+import {
+  getCardKey,
+  getCardReturnMotion,
+  getLandingDurationMs,
+  getRemainingDragFraction,
+  isFieldCardConfirmed,
+  nearestRotation,
+} from "./cardGeometry";
+
 import {
   CARD_HEIGHT,
   CARD_WIDTH,
   FIELD_STACK_CARD_GAP,
 } from "../shared/CardLocations";
-import {
-  getLandingDurationMs,
-  getRemainingDragFraction,
-  nearestRotation,
-} from "./cardGeometry";
 import {
   fieldPoint,
   fieldPosition,
@@ -44,6 +49,26 @@ assert.equal(getLandingDurationMs(0, -120, 0), 240, "turn in place");
 assert.equal(getLandingDurationMs(0, 0, 0.35), 120, "ease into full size");
 assert.equal(getLandingDurationMs(30, 90, 0), 210, "finish a turn after travel");
 assert.equal(getLandingDurationMs(500, 180, 0), 500, "keep full toss timing");
+
+const seven = { player: 0, value: 7, suit: "hearts" } as const;
+const rival = { ...seven, player: 1 };
+const slot = { type: "field_stack", stackIndex: 0, cardIndex: 0 } as const;
+const confirmed = (board: Pick<BoardState, "piles"> | null) =>
+  isFieldCardConfirmed(board, slot, getCardKey(seven));
+assert.equal(confirmed(null), false, "wait for the server");
+assert.equal(confirmed({ piles: [[]] }), false, "a pending play cannot pulse");
+assert.equal(confirmed({ piles: [[rival]] }), false, "another player won");
+assert.equal(confirmed({ piles: [[], [seven]] }), false, "different pile");
+assert.equal(confirmed({ piles: [[seven]] }), true, "our card landed");
+
+const home = { rotationDegrees: 90, screenScale: 2 };
+assert.equal(getCardReturnMotion(3, 4, 0, home), null, "ignore a small slip");
+const motion = getCardReturnMotion(60, 80, -260, home);
+assert.ok(motion);
+assert.ok(Math.abs(motion.x - 40) < 1e-6 && Math.abs(motion.y + 30) < 1e-6);
+assert.equal(motion.turn, 10, "take the short arc back to the hand");
+assert.equal(motion.duration, 222);
+assert.equal(getCardReturnMotion(1000, 0, 0, home)?.duration, 340);
 
 const epsilon = 0.00001;
 const close = (a: number, b: number) =>

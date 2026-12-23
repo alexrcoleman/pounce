@@ -42,6 +42,17 @@ export type CardScreenGeometry = {
 
 type CardCenter = Pick<CardScreenGeometry, "centerX" | "centerY">;
 
+// The optimistic board can already show our card while another player's
+// copy of the same rank and suit wins the race on the server.
+export function isFieldCardConfirmed(
+  serverBoard: Pick<BoardState, "piles"> | null,
+  location: Extract<CardLocation, { type: "field_stack" }>,
+  key: string
+): boolean {
+  const placed = serverBoard?.piles[location.stackIndex]?.[location.cardIndex];
+  return placed != null && getCardKey(placed) === key;
+}
+
 // Measure in screen pixels, since player cards, cursor previews and center
 // piles can all have different scales. Ignore rounding and small pile offsets.
 export function getRemainingDragFraction(
@@ -63,6 +74,26 @@ export function getRemainingDragFraction(
 // Use an equivalent starting angle close to the destination, even across 0°.
 export function nearestRotation(degrees: number, near: number): number {
   return degrees + 360 * Math.round((near - degrees) / 360);
+}
+
+// Animate the face relative to its home slot so the slot remains available
+// for another drag. Undo the slot's rotation and scale on the screen offset.
+export function getCardReturnMotion(
+  dx: number,
+  dy: number,
+  angle: number,
+  home: Pick<CardScreenGeometry, "rotationDegrees" | "screenScale">
+) {
+  const distance = Math.hypot(dx, dy);
+  const { rotationDegrees, screenScale } = home;
+  if (distance < 8 || screenScale <= 0) return null;
+  const radians = (rotationDegrees * Math.PI) / 180;
+  return {
+    x: (dx * Math.cos(radians) + dy * Math.sin(radians)) / screenScale,
+    y: (dy * Math.cos(radians) - dx * Math.sin(radians)) / screenScale,
+    turn: nearestRotation(angle, rotationDegrees) - rotationDegrees,
+    duration: Math.min(340, 190 + distance * 0.32),
+  };
 }
 
 // Give the card 120 ms to settle plus 1 ms per degree of turn. Longer

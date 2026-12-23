@@ -17,6 +17,7 @@ type Props = {
   previewPile: number | null;
 };
 const STACK_CARD_GAP = 18;
+const PREVIEW_SCALE = CARD_BASE_SCALE * 1.08;
 
 export default function MobileDragPreviewLayer({
   easyReadCards,
@@ -101,7 +102,7 @@ export default function MobileDragPreviewLayer({
           "--card-width": `${CARD_WIDTH}px`,
           "--card-height": `${CARD_HEIGHT}px`,
           "--stack-height": `${stackHeight}px`,
-          "--preview-scale": `${CARD_BASE_SCALE}`,
+          "--preview-scale": `${PREVIEW_SCALE}`,
         } as CSSProperties}
       >
         {cards.map((card, index) => (
@@ -131,9 +132,9 @@ export default function MobileDragPreviewLayer({
 }
 
 function getPreviewTransform(x: number, y: number): string {
-  return `translate3d(${x - (CARD_WIDTH * CARD_BASE_SCALE) / 2}px, ${
-    y - (CARD_HEIGHT * CARD_BASE_SCALE) / 2
-  }px, 0) scale(${CARD_BASE_SCALE})`;
+  return `translate3d(${x - (CARD_WIDTH * PREVIEW_SCALE) / 2}px, ${
+    y - (CARD_HEIGHT * PREVIEW_SCALE) / 2
+  }px, 0) scale(${PREVIEW_SCALE})`;
 }
 
 function getPreviewCards(

@@ -23,6 +23,12 @@ type GhostPosition = {
 };
 export type DragGhosts = Map<string, () => GhostPosition | null>;
 
+export function takeDragGhost(dragGhosts: DragGhosts, key: string) {
+  const take = dragGhosts.get(key);
+  dragGhosts.delete(key);
+  return take?.();
+}
+
 export const DragGhost = observer(function DragGhost({
   card,
   pile,
@@ -129,11 +135,9 @@ export function useDragHandoff(
     // Layout changes move cards on screen without moving them on the board.
     if (isRoundEnd || (boardX === from.boardX && boardY === from.boardY)) return;
 
-    const take = dragGhosts.get(key);
     const node = ref.current;
-    if (!take || !node?.offsetParent || !node.getAnimations) return;
-    dragGhosts.delete(key);
-    const ghost = take();
+    if (!dragGhosts.has(key) || !node?.offsetParent || !node.getAnimations) return;
+    const ghost = takeDragGhost(dragGhosts, key);
     if (!ghost) return;
 
     const parent = node.offsetParent.getBoundingClientRect();
