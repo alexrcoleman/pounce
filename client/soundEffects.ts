@@ -1,6 +1,8 @@
 import type { Move } from "../shared/MoveHandler";
 import type { RoomAction } from "../shared/SocketTypes";
 import {
+  DEAL_SFX_SRC,
+  GATHER_SFX_SRC,
   MOVE_STACK_IN_HAND_SRC,
   PICK_UP_DECK_SFX_SRC,
   PLACE_CARD_2_SFX_SRC,
@@ -11,7 +13,9 @@ import {
   THREE_CARD_FLIP_2_SRC,
 } from "../shared/sfxAssets";
 
+type RoundSound = "deal" | "gather";
 type SoundEffect =
+  | RoundSound
   | "place_card"
   | "place_card_2"
   | "place_card_3"
@@ -25,6 +29,8 @@ type PlayRoomActionSoundOptions = {
 };
 
 const SOUND_SOURCES: Record<SoundEffect, string> = {
+  deal: DEAL_SFX_SRC,
+  gather: GATHER_SFX_SRC,
   place_card: PLACE_CARD_SFX_SRC,
   place_card_2: PLACE_CARD_2_SFX_SRC,
   place_card_3: PLACE_CARD_3_SFX_SRC,
@@ -36,6 +42,8 @@ const SOUND_SOURCES: Record<SoundEffect, string> = {
 };
 
 const BASE_SOUND_VOLUMES: Record<SoundEffect, number> = {
+  deal: 0.44,
+  gather: 0.35,
   place_card: 0.58,
   place_card_2: 0.58,
   place_card_3: 0.58,
@@ -84,6 +92,13 @@ export function preloadSoundEffects(): void {
       preloadDecodedSoundEffects();
     }
   });
+}
+
+export function playRoundSound(soundEffect: RoundSound): void {
+  const volume = BASE_SOUND_VOLUMES[soundEffect] * soundEffectVolumeMultiplier;
+  if (volume > 0) {
+    playSoundEffect(soundEffect, { playbackRate: 1, volume });
+  }
 }
 
 export function playRoomActionSound(

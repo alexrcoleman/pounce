@@ -25,6 +25,7 @@ import {
   useBoardLayout,
 } from "./BoardLayout";
 import type { CardLocation, CardScreenGeometry } from "./cardGeometry";
+import { playRoundSound } from "./soundEffects";
 import useIsomorphicLayoutEffect from "./useIsomorphicLayoutEffect";
 import styles from "./RoundEndSequence.module.css";
 
@@ -348,6 +349,15 @@ export function RoundEndSequenceProvider({
         shouldRunAnimation && elapsedMs >= TOTAL_SEQUENCE_MS,
     };
   }, [elapsedMs, isAnimating, plan, shouldRunAnimation]);
+
+  const isGathering =
+    value.overlay?.phase === "gatherCenter" &&
+    plan?.playerPlans.some((player) => player.centerCardKeys.length > 0);
+  useEffect(() => {
+    if (isGathering) {
+      playRoundSound("gather");
+    }
+  }, [isGathering]);
 
   return (
     <RoundEndSequenceContext.Provider value={value}>

@@ -13,9 +13,31 @@ require.extensions[".wav"] = (module, filename) => {
 };
 
 async function main(): Promise<void> {
+  await testRoundSoundsRespectVolume();
   await testGestureListenersStayRegisteredAfterUnlock();
   await testInterruptedContextDoesNotStartSilentSources();
   restoreGlobals();
+}
+
+async function testRoundSoundsRespectVolume(): Promise<void> {
+  const env = installFakeBrowser("running");
+  const soundEffects = loadSoundEffectsModule();
+
+  soundEffects.playRoundSound("deal");
+  assert.equal(env.contexts.length, 0);
+
+  soundEffects.setSoundEffectVolumePercent(50);
+  soundEffects.playRoundSound("deal");
+  await flushAsyncWork();
+  soundEffects.playRoundSound("gather");
+  await flushAsyncWork();
+  assert.equal(env.sourceStartCount, 2);
+  assert.deepEqual(env.gains, [0.22, 0.175]);
+
+  soundEffects.setSoundEffectVolumePercent(0);
+  soundEffects.playRoundSound("gather");
+  await flushAsyncWork();
+  assert.equal(env.sourceStartCount, 2);
 }
 
 async function testGestureListenersStayRegisteredAfterUnlock(): Promise<void> {
@@ -68,6 +90,7 @@ function installFakeBrowser(initialAudioState: FakeAudioContextState) {
   const env = {
     contexts,
     nextResumeState: "running" as FakeAudioContextState,
+    gains: [] as number[],
     sourceStartCount: 0,
     dispatchWindowEvent(eventName: string) {
       dispatchEvent(windowListeners, eventName);
@@ -136,6 +159,7 @@ class FakeAudioContext {
     public state: FakeAudioContextState,
     private readonly env: {
       nextResumeState: FakeAudioContextState;
+      gains: number[];
       sourceStartCount: number;
     }
   ) {}
@@ -178,7 +202,7 @@ class FakeAudioContext {
 
   createGain(): GainNode {
     return {
-      gain: { setValueAtTime() {} },
+      gain: { setValueAtTime: (value: number) => this.env.gains.push(value) },
       connect() {},
       disconnect() {},
     } as unknown as GainNode;
