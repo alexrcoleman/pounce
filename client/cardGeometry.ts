@@ -70,9 +70,10 @@ export function getRemainingDragFraction(
   return remaining >= full - 1 ? 1 : remaining / full;
 }
 
-// Use an equivalent starting angle close to the destination, even across 0°.
+// Opposite ends of a playing card fit the same pile. Choose the nearest
+// half-turn equivalent, including when switching targets mid-drag.
 export function nearestRotation(degrees: number, near: number): number {
-  return degrees + 360 * Math.round((near - degrees) / 360);
+  return degrees + 180 * Math.round((near - degrees) / 180);
 }
 
 // Animate the face relative to its home slot so the slot remains available
@@ -165,10 +166,11 @@ export function getFieldCardRotationDegrees(
   card: CardState,
   stackIndex: number
 ) {
-  return (
+  const angle =
     board.pileLocs[stackIndex][2] * 360 +
-    getCardJitter(card) * FIELD_CARD_JITTER_DEGREES
-  );
+    getCardJitter(card) * FIELD_CARD_JITTER_DEGREES;
+  // Include the jitter before choosing the orientation closest to upright.
+  return nearestRotation(angle, 0);
 }
 
 export function getCardRotationDegrees(

@@ -127,23 +127,45 @@ export function useDragHandoff(
   const key = getCardKey(card);
   const { centerX, centerY, rotationDegrees, screenScale } = geometry;
   const onField = geometry.area.type === "field";
-  const previous = useRef({ boardX, boardY, centerX, centerY });
+  const previous = useRef({
+    boardX,
+    boardY,
+    centerX,
+    centerY,
+    angle: rotationDegrees,
+  });
 
   useIsomorphicLayoutEffect(() => {
     const from = previous.current;
-    previous.current = { boardX, boardY, centerX, centerY };
-    // Layout changes move cards on screen without moving them on the board.
-    if (isRoundEnd || (boardX === from.boardX && boardY === from.boardY)) return;
-
     const node = ref.current;
-    if (!dragGhosts.has(key) || !node?.offsetParent || !node.getAnimations) return;
-    const ghost = takeDragGhost(dragGhosts, key);
-    if (!ghost) return;
+    if (!node) return;
+    // Layout changes move cards on screen without moving them on the board.
+    const moved = boardX !== from.boardX || boardY !== from.boardY;
+    const parent =
+      moved && !isRoundEnd && dragGhosts.has(key) ? node.offsetParent : null;
+    const ghost =
+      parent && typeof node.getAnimations === "function"
+        ? takeDragGhost(dragGhosts, key)
+        : null;
 
-    const parent = node.offsetParent.getBoundingClientRect();
+    // A preview can cross 90° while changing piles. Keep its orientation
+    // through landing so the center suit symbol doesn't flip at release.
+    const angle =
+      onField && !isRoundEnd
+        ? nearestRotation(rotationDegrees, ghost?.angle ?? from.angle)
+        : rotationDegrees;
+    previous.current = { boardX, boardY, centerX, centerY, angle };
+    if (angle !== rotationDegrees) {
+      node.style.setProperty("--landing-angle", `${angle}deg`);
+    } else if (node.style.getPropertyValue("--landing-angle")) {
+      node.style.removeProperty("--landing-angle");
+    }
+    if (!ghost || !parent) return;
+
+    const bounds = parent.getBoundingClientRect();
     const { rect, opacity } = ghost;
-    const x = rect.left - parent.left;
-    const y = rect.top - parent.top;
+    const x = rect.left - bounds.left;
+    const y = rect.top - bounds.top;
     const origin = { centerX: x + rect.width / 2, centerY: y + rect.height / 2 };
     const destination = { centerX, centerY };
     const fraction = getRemainingDragFraction(from, origin, destination);
@@ -164,8 +186,10 @@ export function useDragHandoff(
       }
       if (animation.transitionProperty !== "transform") continue;
       const startScale = ghost.scale;
-      const startAngle = nearestRotation(ghost.angle, rotationDegrees);
-      const turn = rotationDegrees - startAngle;
+      const startAngle = onField
+        ? ghost.angle
+        : nearestRotation(ghost.angle, angle);
+      const turn = angle - startAngle;
       const travelMs = Number(effect.getTiming().duration) * fraction;
       const duration = onField
         ? getLandingDurationMs(travelMs, turn, screenScale - startScale)
