@@ -19,10 +19,8 @@ import {
   MIN_GRAB_HEIGHT,
   fieldPoint,
   fieldPosition,
-  placePiles,
   stackGeometry,
   type Field,
-  type Point,
   type Rect,
 } from "./cardLayout";
 import { createBoardLayout } from "./tableLayout";
@@ -33,19 +31,11 @@ const remaining = (centerX: number, centerY: number) =>
   getRemainingDragFraction(source, { centerX, centerY }, destination);
 
 assert.equal(remaining(10, 20), 1, "unmoved ghost gets the full transition");
-assert.equal(
-  remaining(160, 220),
-  0.5,
-  "continue halfway through a diagonal drag"
-);
+assert.equal(remaining(160, 220), 0.5, "continue halfway through a diagonal drag");
 assert.equal(remaining(310, 420), 0, "fade in place on arrival");
 assert.equal(remaining(310, 419.8), 0, "ignore the gap between center cards");
 assert.equal(remaining(340, 460), 0.1, "return from the actual overshoot");
-assert.equal(
-  remaining(-50, -60),
-  1,
-  "an off-course drag cannot extend the move"
-);
+assert.equal(remaining(-50, -60), 1, "an off-course drag cannot extend the move");
 
 // A card fits its pile in either direction. Preserve the exact tilt.
 assert.equal(nearestRotation(180, 0), 0);
@@ -63,11 +53,7 @@ assert.equal(nearestRotation(71, 153), 71);
 assert.equal(getLandingDurationMs(0, 0, 0), 0, "aligned cards only fade");
 assert.equal(getLandingDurationMs(0, -120, 0), 240, "turn in place");
 assert.equal(getLandingDurationMs(0, 0, 0.35), 120, "ease into full size");
-assert.equal(
-  getLandingDurationMs(30, 90, 0),
-  210,
-  "finish a turn after travel"
-);
+assert.equal(getLandingDurationMs(30, 90, 0), 210, "finish a turn after travel");
 assert.equal(getLandingDurationMs(500, 180, 0), 500, "keep full toss timing");
 
 const seven = { player: 0, value: 7, suit: "hearts" } as const;
@@ -77,8 +63,8 @@ const jitter = getFieldCardRotationDegrees(board, seven, 0);
 for (let degrees = 0; degrees < 360; degrees++) {
   board.pileLocs[0][2] = degrees / 360;
   const angle = getFieldCardRotationDegrees(board, seven, 0);
-  assert.ok(Math.abs(angle) <= 7, "include card jitter in the table clearance");
-  const turns = (10 * board.pileLocs[0][2] + jitter - angle) / 180;
+  assert.ok(Math.abs(angle) <= 90, "include card jitter in the turn limit");
+  const turns = (degrees + jitter - angle) / 180;
   assert.ok(Math.abs(turns - Math.round(turns)) < 1e-8, "preserve pile tilt");
 }
 
@@ -115,39 +101,27 @@ function assertSeparate(a: Rect, b: Rect) {
   );
 }
 
-function checkCrowdedField(
-  field: Field,
-  positions: Point[],
-  runs: Rect[] = []
-) {
-  const points = placePiles(
-    field,
-    positions,
-    positions.map(() => true)
+// The board supplies positions and rotations. Even at the extremes of
+// that range the full diagonal and the offsets of a suit fit on the felt.
+function checkFieldEdges(field: Field) {
+  const radius = Math.hypot(field.cardWidth, field.cardHeight) / 2;
+  const [left, top] = fieldPoint(field, [0, 0]);
+  const [right, bottom] = fieldPoint(field, [1, 1]);
+  assert.ok(left + field.cardWidth / 2 - radius >= field.left);
+  assert.ok(top + field.cardHeight / 2 - radius >= field.top);
+  assert.ok(right + field.cardWidth / 2 + radius <= field.left + field.width);
+  assert.ok(
+    bottom +
+      field.cardHeight / 2 +
+      radius +
+      12 * FIELD_STACK_CARD_GAP * field.scale <=
+      field.top + field.height
   );
-  // Check the entire rotated envelope of a full foundation, not just its center.
-  const angle = (7 * Math.PI) / 180;
-  const width =
-    field.cardWidth * Math.cos(angle) + field.cardHeight * Math.sin(angle);
-  const height =
-    field.cardHeight * Math.cos(angle) + field.cardWidth * Math.sin(angle);
-  const bounds = points.map(([x, y]) => ({
-    left: x - (width - field.cardWidth) / 2,
-    top: y - (height - field.cardHeight) / 2,
-    width,
-    height: height + 12 * FIELD_STACK_CARD_GAP * field.scale,
-  }));
-  bounds.forEach((box, i) => {
-    assert.ok(box.left > field.left && box.top > field.top);
-    assert.ok(box.left + box.width < field.left + field.width);
-    assert.ok(box.top + box.height < field.top + field.height);
-    for (const run of runs) assertSeparate(box, run);
-    for (const other of bounds.slice(i + 1)) assertSeparate(box, other);
-  });
 }
 
 const screens = [
   [320, 568],
+  [375, 667],
   [390, 844],
   [568, 320],
   [844, 390],
@@ -157,11 +131,6 @@ const screens = [
   [1440, 900],
   [2560, 1080],
 ];
-const scattered: Point[] = Array.from({ length: 24 }, (_, i) => [
-  (i * 0.7123) % 1,
-  (i * 0.14159) % 1,
-]);
-const clustered: Point[] = scattered.map(() => [0.5, 0.5]);
 for (const [width, height] of screens) {
   for (const zoom of [0.5, 1, 2]) {
     for (const playerCount of [2, 3, 4, 5, 6]) {
@@ -196,31 +165,26 @@ for (const [width, height] of screens) {
         assert.ok(hand.columns[6] + hand.cardWidth <= hand.left + hand.width);
         assert.ok(hand.pounceTop > hand.workTop);
         assert.ok(hand.pounceTop + hand.cardHeight < hand.top + hand.height);
-        const run = stackGeometry(hand, 13);
-        if (i === activePlayerIndex) {
-          assert.ok(run.top + run.height <= height - 4);
-          assert.ok(run.top >= 56);
-          if (zoom === 1) {
-            assert.ok(run.gap >= (height < 390 ? 17 : height < 520 ? 21 : 24));
-          }
-          const bounds = hand.playBounds!;
-          for (let length = 2; length <= 13; length++) {
-            const stack = stackGeometry(hand, length);
-            const available = bounds.bottom - bounds.top - hand.cardHeight;
+        for (let length = 0; length <= 13; length++) {
+          const stack = stackGeometry(hand, length);
+          close(stack.top, hand.workTop);
+          if (i === activePlayerIndex) {
+            assert.ok(stack.top + stack.height <= height - 4);
             const minimum = Math.min(
               hand.cardHeight,
               MIN_GRAB_HEIGHT,
-              available / (length - 1)
+              hand.spread / Math.max(1, length - 1)
             );
-            assert.ok(stack.gap >= minimum, "each covered card can be grabbed");
-            assert.ok(stack.top >= bounds.top - epsilon);
-            close(
-              stack.top,
-              Math.min(hand.workTop, bounds.bottom - stack.height)
+            assert.ok(
+              stack.gap >= minimum,
+              "leave each covered card grabbable"
             );
+            if (zoom === 1 && (width === 1440 || width === 390)) {
+              assert.ok(stack.gap >= 24 - epsilon);
+            }
+          } else {
+            assert.ok(stack.top + stack.height < hand.top + hand.height);
           }
-        } else {
-          assert.ok(run.top + run.height < hand.top + hand.height);
         }
         assertSeparate(hand, field);
         for (const other of hands.slice(i + 1)) assertSeparate(hand, other);
@@ -230,57 +194,18 @@ for (const [width, height] of screens) {
       const [u, v] = fieldPosition(field, x - field.left, y - field.top);
       close(u, 0.35);
       close(v, 0.83);
-      if (playerCount === 6) {
-        checkCrowdedField(field, clustered);
-        checkCrowdedField(field, scattered);
-        // Exercise both free placement and the dense fallback when one
-        // or several long runs encroach on the bottom of the shared area.
-        for (const activeStackLengths of [
-          [13, 4, 0, 4],
-          [13, 13, 13, 13],
-        ]) {
-          for (const isLeftHanded of [false, true]) {
-            const side = { ...options, isLeftHanded };
-            const ordinary = createBoardLayout(side);
-            const crowded = createBoardLayout({ ...side, activeStackLengths });
-            assert.deepEqual(crowded.hands, ordinary.hands, "hands stay put");
-            const hand = crowded.hands[activePlayerIndex];
-            const runs = activeStackLengths.map((length, index) => ({
-              left: hand.columns[index + 1],
-              width: hand.cardWidth,
-              ...stackGeometry(hand, length),
-            }));
-            for (const run of runs) {
-              for (const opponent of crowded.hands.slice(
-                0,
-                activePlayerIndex
-              )) {
-                assertSeparate(opponent, run);
-              }
-            }
-            checkCrowdedField(crowded.field, scattered, runs);
-            checkCrowdedField(
-              crowded.field,
-              clustered.map(() => [0.5, 1]),
-              runs
-            );
-          }
-        }
-        if (layout.mode === "compact") {
-          const focused = createBoardLayout({
-            ...options,
-            isLeftHanded: false,
-            focusedPlayerIndex: 1,
-          });
-          assert.deepEqual(focused.fullSizePlayerIndices, [
-            activePlayerIndex,
-            1,
-          ]);
-          assert.equal(focused.hands[0].scale, 0);
-          close(focused.hands[activePlayerIndex].workTop, active.workTop);
-          assertSeparate(focused.field, focused.hands[1]);
-          checkCrowdedField(focused.field, clustered);
-        }
+      checkFieldEdges(field);
+      if (playerCount === 6 && layout.mode === "compact") {
+        const focused = createBoardLayout({
+          ...options,
+          isLeftHanded: false,
+          focusedPlayerIndex: 1,
+        });
+        assert.deepEqual(focused.fullSizePlayerIndices, [activePlayerIndex, 1]);
+        assert.equal(focused.hands[0].scale, 0);
+        assert.deepEqual(focused.hands[activePlayerIndex], active);
+        assertSeparate(focused.field, focused.hands[1]);
+        checkFieldEdges(focused.field);
       }
     }
   }

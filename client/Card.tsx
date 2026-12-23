@@ -135,11 +135,7 @@ const CardContentMemo = observer(function CardContent({
     board,
     card,
     location,
-    location.type === "solitaire" &&
-      pile.length > 1 &&
-      card.player === activePlayerIndex
-      ? 0
-      : rotationOffset.current * 0.65
+    rotationOffset.current * 2
   );
 
   const geometry = getCardScreenGeometry({
@@ -154,7 +150,7 @@ const CardContentMemo = observer(function CardContent({
   const covered =
     location.type === "solitaire" && location.cardIndex < pile.length - 1;
   const cornerScale =
-    covered && !layout.hands[card.player].playBounds && geometry.screenScale
+    covered && card.player !== activePlayerIndex && geometry.screenScale
       ? Math.min(
           1,
           stackGeometry(layout.hands[card.player], pile.length).gap /

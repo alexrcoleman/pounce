@@ -2,7 +2,6 @@ import { observer } from "mobx-react-lite";
 import { PlayerState } from "../shared/GameUtils";
 import styles from "./Player.module.css";
 import { useClientContext } from "./ClientContext";
-import { stackGeometry } from "./cardLayout";
 import { useBoardLayout } from "./BoardLayout";
 import { useRoundEndSequence } from "./RoundEndSequence";
 import DesktopOnlyTooltip from "./DesktopOnlyTooltip";
@@ -28,29 +27,8 @@ export default observer(function PlayerArea({ player, playerIndex }: Props) {
     cardWidth: cw,
     full,
   } = hand;
-  // A tall column can pass through the headings. Use the widest pair
-  // (or more) of unobstructed columns, falling back to the Pounce side.
-  const clear = player.stacks.map(
-    (pile) => stackGeometry(hand, pile.length).top === workTop
-  );
-  const raised = clear.includes(false);
-  const group = [
-    [1, 4],
-    [1, 3],
-    [2, 4],
-    [2, 3],
-    [1, 2],
-    [3, 4],
-  ].find(([start, end]) => clear.slice(start - 1, end).every(Boolean));
-  const nameLeft =
-    raised && group
-      ? (columns[group[0]] + columns[group[1]] + cw) / 2 - left
-      : width / 2;
-  const nameWidth = !raised
-    ? width
-    : group
-      ? columns[group[1]] - columns[group[0]] + cw
-      : columns[1] - left - cw * 0.25;
+  const nameLeft = hand.local ? cw * 0.25 : columns[1] - left;
+  const nameRight = hand.local ? columns[1] - cw * 0.1 : columns[6] + cw;
   const count = player.pounceDeck.length;
   const status = player.disconnected
     ? "Disconnected"
@@ -73,7 +51,10 @@ export default observer(function PlayerArea({ player, playerIndex }: Props) {
       data-group={end > start}
       style={{
         left: columns[start] - left,
-        top: workTop - top - cw * 0.39,
+        top:
+          (start === 0 && hand.local
+            ? pounceTop - cw * 0.97
+            : workTop - cw * 0.39) - top,
         width: columns[end] - columns[start] + cw,
       }}
     >
@@ -84,7 +65,6 @@ export default observer(function PlayerArea({ player, playerIndex }: Props) {
     <div
       className={styles.player}
       data-full={full}
-      data-centered={full && !!group}
       style={{
         left,
         top,
@@ -100,8 +80,8 @@ export default observer(function PlayerArea({ player, playerIndex }: Props) {
           aria-label={details}
           style={{
             top: hand.nameTop - top,
-            left: !full ? columns[1] - left : group ? nameLeft : cw * 0.15,
-            maxWidth: full ? nameWidth : columns[6] + cw - columns[1],
+            left: nameLeft,
+            maxWidth: nameRight - left - nameLeft,
             height: cw * (full ? 0.66 : 0.8),
           }}
         >
@@ -116,7 +96,7 @@ export default observer(function PlayerArea({ player, playerIndex }: Props) {
       {full && cw >= 32 && (
         <>
           {label(0, 0, "Pounce")}
-          {group && label(group[0], group[1], "Work piles")}
+          {label(1, 4, "Work piles")}
           {label(5, 5, "Waste")}
           {label(6, 6, "Stock")}
         </>

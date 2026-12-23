@@ -8,7 +8,7 @@ import {
 import type { ReactNode } from "react";
 
 import { BoardState } from "../shared/GameUtils";
-import { placePiles, type Point } from "./cardLayout";
+import { fieldPoint, type Point } from "./cardLayout";
 import {
   createBoardLayout,
   type BoardLayout as TableLayout,
@@ -97,15 +97,11 @@ export function useResponsiveBoardLayout({
   const isReady = viewport.width > 0 && viewport.height > 0;
 
   const playerCount = board.players.length;
-  // MobX updates stacks in place. Observe the four lengths individually.
-  const [first, second, third, fourth] =
-    board.players[activePlayerIndex]?.stacks.map((stack) => stack.length) ?? [];
   const table = useMemo(
     () =>
       createBoardLayout({
         playerCount,
         activePlayerIndex,
-        activeStackLengths: [first, second, third, fourth],
         focusedPlayerIndex,
         viewport,
         isTouchDevice,
@@ -115,10 +111,6 @@ export function useResponsiveBoardLayout({
       }),
     [
       playerCount,
-      first,
-      second,
-      third,
-      fourth,
       activePlayerIndex,
       focusedPlayerIndex,
       viewport,
@@ -128,19 +120,13 @@ export function useResponsiveBoardLayout({
       solo,
     ]
   );
-  // MobX mutates pile locations in place. Only rebuild the projection
-  // when a pile appears, disappears or changes position.
-  const pileKey = board.pileLocs
-    .map(([x, y], i) => (board.piles[i]?.length ? x + "," + y : ""))
-    .join("|");
+  // MobX updates shared coordinates in place. Hand contents and pile
+  // occupancy have no bearing on where a shared card is displayed.
+  const pileKey = board.pileLocs.map(([x, y]) => x + "," + y).join("|");
   const layout = useMemo(
     () => ({
       ...table,
-      piles: placePiles(
-        table.field,
-        board.pileLocs,
-        board.piles.map((p) => p.length > 0)
-      ),
+      piles: board.pileLocs.map((point) => fieldPoint(table.field, point)),
     }),
     [table, board, pileKey]
   );

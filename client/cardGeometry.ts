@@ -110,7 +110,7 @@ export function getLandingDurationMs(
   return Math.max(travelMs, Math.round(120 + Math.abs(turnDegrees)));
 }
 
-const FIELD_CARD_JITTER_DEGREES = 2;
+const FIELD_CARD_JITTER_DEGREES = 8;
 
 export function getPosition(
   card: CardState,
@@ -167,10 +167,10 @@ export function getFieldCardRotationDegrees(
   card: CardState,
   stackIndex: number
 ) {
-  // Keep the projected tilt within the clearance reserved by fieldGeometry.
   const angle =
-    (board.pileLocs[stackIndex][2] - 0.5) * 10 +
+    board.pileLocs[stackIndex][2] * 360 +
     getCardJitter(card) * FIELD_CARD_JITTER_DEGREES;
+  // Include the jitter before choosing the orientation closest to upright.
   return nearestRotation(angle, 0);
 }
 

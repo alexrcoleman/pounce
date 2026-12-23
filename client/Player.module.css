@@ -24,11 +24,6 @@
   cursor: help;
   z-index: 40;
 }
-.player[data-centered="true"] .name {
-  justify-content: center;
-  transform: translateX(-50%);
-  max-height: 3em;
-}
 .marker {
   width: 0.62em;
   height: 0.62em;

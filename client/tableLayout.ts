@@ -1,7 +1,7 @@
 import {
   fieldGeometry,
   handGeometry,
-  stackGeometry,
+  localHandHeight,
   type Rect,
 } from "./cardLayout";
 
@@ -15,7 +15,6 @@ type LayoutOptions = {
   viewport: Viewport;
   playerCount: number;
   activePlayerIndex: number;
-  activeStackLengths?: readonly number[];
   focusedPlayerIndex: number | null;
   isTouchDevice: boolean;
   isLeftHanded: boolean;
@@ -29,7 +28,6 @@ export function createBoardLayout({
   viewport,
   playerCount,
   activePlayerIndex,
-  activeStackLengths = [],
   focusedPlayerIndex,
   isTouchDevice,
   isLeftHanded,
@@ -60,6 +58,7 @@ export function createBoardLayout({
   let rail: Rect | null = null;
   const header = solo ? 94 : mode === "standard" ? 72 : 56;
 
+  const playBottom = height - 5;
   if (mode === "standard") {
     const pad = Math.min(32, width * 0.022);
     const gap = Math.min(22, width * 0.016);
@@ -71,7 +70,7 @@ export function createBoardLayout({
     const left = count
       ? x + (isLeftHanded ? side + gap : 0)
       : (width - playWidth) / 2;
-    const handHeight = active < 0 ? 0 : Math.min(h * 0.37, playWidth * 0.45);
+    const handHeight = active < 0 ? 0 : localHandHeight(playWidth, h, pad - 5);
     felt = {
       left,
       top: header,
@@ -119,20 +118,14 @@ export function createBoardLayout({
       0,
       (opponentsWidth - gap * (columns - 1)) / columns
     );
-    // Reserve a fixed height for the active hand, even when focusing an
-    // opponent. On tall phones, use the extra height for longer runs.
-    const baseHeight = horizontal ? h : Math.min(dock * 0.45, h * 0.3);
-    const extra = horizontal ? 0 : Math.max(0, (h - w) / 2 - gap - baseHeight);
     const handHeight =
-      active < 0 ? 0 : baseHeight + Math.min(extra, dock * 0.1);
-    const rowSpace = slotWidth * 0.42 * rows + Math.max(0, rows - 1) * gap;
-    const opponentsHeight =
-      focus !== null
-        ? handHeight
-        : Math.min(
-            rowSpace + Math.min(extra, slotWidth * 0.1 * rows),
-            h * (horizontal ? 0.32 : 0.265)
-          );
+      active < 0 ? 0 : horizontal ? h : localHandHeight(dock, h, pad - 5);
+    // Keep the hand in place when an opponent is focused. Limit the
+    // opponent rows in portrait so a small phone still has a usable field.
+    const rowSpace =
+      slotWidth * (horizontal ? 0.42 : 0.52) * rows +
+      Math.max(0, rows - 1) * gap;
+    const opponentsHeight = Math.min(rowSpace, h * (horizontal ? 0.32 : 0.19));
     const rowHeight = rows
       ? Math.max(0, (opponentsHeight - (rows - 1) * gap) / rows)
       : 0;
@@ -176,9 +169,9 @@ export function createBoardLayout({
           height: Math.max(1, header + h - middleTop),
         }
       : {
-          left: (width - size) / 2,
+          left: pad,
           top: middleTop + (available - size) / 2,
-          width: size,
+          width: w,
           height: size,
         };
   }
@@ -186,42 +179,20 @@ export function createBoardLayout({
   const fullSizePlayerIndices = [active, focus].filter(
     (i): i is number => i != null && i >= 0
   );
-  const bounds = {
-    top:
-      mode === "touchLandscape"
-        ? header + 3
-        : felt.top + Math.min(56, felt.height * 0.14),
-    bottom: height - 5,
-  };
   const hands = slots.map((rect, i) =>
     handGeometry(
       rect,
       fullSizePlayerIndices.includes(i),
       zoom,
-      i === active ? bounds : undefined
+      i === active ? playBottom : undefined
     )
   );
-  const raised: Rect[] = [];
-  const hand = hands[active];
-  if (hand && hand.scale && mode !== "touchLandscape") {
-    activeStackLengths.forEach((length, i) => {
-      const { top, height } = stackGeometry(hand, length);
-      if (top < felt.top + felt.height + 5) {
-        raised.push({
-          left: hand.columns[i + 1],
-          width: hand.cardWidth,
-          top,
-          height,
-        });
-      }
-    });
-  }
   return {
     viewport,
     mode,
     fullSizePlayerIndices,
     focusedPlayerIndex: focus,
-    field: fieldGeometry(felt, zoom, raised),
+    field: fieldGeometry(felt, zoom),
     hands,
     rail,
   };
