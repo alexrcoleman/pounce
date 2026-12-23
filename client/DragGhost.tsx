@@ -16,6 +16,7 @@ import { useClientContext } from "./ClientContext";
 import useIsomorphicLayoutEffect from "./useIsomorphicLayoutEffect";
 
 type GhostPosition = {
+  previewPile: number | null;
   rect: DOMRect;
   opacity: number;
   angle: number;
@@ -54,13 +55,15 @@ export const DragGhost = observer(function DragGhost({
       : 0;
   const ref = useRef<HTMLDivElement>(null);
   const key = getCardKey(card);
+  const target = useRef(previewPile);
 
   useIsomorphicLayoutEffect(() => {
+    target.current = previewPile;
     const node = ref.current!;
     if (targetAngle === 0 && !node.style.rotate) return;
     const current = parseFloat(getComputedStyle(node).rotate) || 0;
     node.style.rotate = `${nearestRotation(targetAngle, current)}deg`;
-  }, [targetAngle]);
+  }, [targetAngle, previewPile]);
 
   useIsomorphicLayoutEffect(() => {
     const node = ref.current!;
@@ -84,7 +87,7 @@ export const DragGhost = observer(function DragGhost({
       const opacity = Number(getComputedStyle(stack).opacity);
       const angle = parseFloat(getComputedStyle(node).rotate) || 0;
       const scale = stack.getBoundingClientRect().width / CARD_WIDTH;
-      position = { rect, opacity, angle, scale };
+      position = { rect, opacity, angle, scale, previewPile: target.current };
       return position;
     };
     const take = () => {

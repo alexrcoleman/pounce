@@ -249,10 +249,12 @@ const CardContentMemo = observer(function CardContent({
     card,
     location,
     geometry,
-    isDragging,
-    card.player === activePlayerIndex &&
-      !isAnimatingRoundEnd &&
-      roundEndPresentation == null
+    isRemoteCursorDragged
+      ? "opponent"
+      : isDragging && card.player === activePlayerIndex
+      ? "local"
+      : null,
+    !isAnimatingRoundEnd && roundEndPresentation == null
   );
   drag(cardRef);
   // Only the cursor should show the opponent's card during the drag.

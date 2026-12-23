@@ -28,6 +28,11 @@
   transform-origin: center;
   pointer-events: none;
 }
+/* Reveal the winner while the other player is still holding their card. */
+.cardStack[data-blocked="true"] {
+  opacity: 0.48;
+  transition: opacity 95ms ease-out;
+}
 .card {
   rotate: 0deg;
   transition: rotate 0.5s linear;
@@ -43,40 +48,4 @@
     0 5px 12px rgba(0, 0, 0, 0.3);
   pointer-events: none;
   outline: 2px solid #ffe63f00;
-}
-
-.name {
-  position: absolute;
-  left: 31px;
-  bottom: 58px;
-  z-index: 3;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 9px 4px 7px;
-  border-radius: 12px;
-  background: #12201f;
-  box-shadow: 0 2px 5px #0004;
-  font: 600 13px/16px system-ui, sans-serif;
-  white-space: nowrap;
-  opacity: 0;
-  transition: opacity 160ms ease-out 460ms;
-}
-.name[data-carrying="true"] {
-  opacity: 1;
-  transition-delay: 0ms;
-}
-.name::before {
-  content: "";
-  flex: none;
-  width: 9px;
-  height: 9px;
-  background: color-mix(in srgb, currentColor 65%, white);
-  border-radius: 50%;
-}
-.name span {
-  color: white;
-  max-width: 94px;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
