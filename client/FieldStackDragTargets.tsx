@@ -103,9 +103,7 @@ export default observer(function FieldStackDragTargets({
             left={left}
             top={top}
             scale={fieldScale}
-            rotate={
-              topCard ? getFieldCardRotationDegrees(board, topCard, index) : 0
-            }
+            rotate={getFieldCardRotationDegrees(board, topCard, index)}
           />
         );
       })}
