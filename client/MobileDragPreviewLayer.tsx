@@ -3,7 +3,8 @@ import { useEffect, useRef } from "react";
 import type { CSSProperties } from "react";
 
 import { CardDnDItem } from "./CardDnDItem";
-import CardFace from "./CardFace";
+import { DragGhost } from "./DragGhost";
+import { getCardKey } from "./cardGeometry";
 import { CARD_HEIGHT, CARD_WIDTH } from "../shared/CardLocations";
 import { CardState, PlayerState } from "../shared/GameUtils";
 import { useClientContext } from "./ClientContext";
@@ -102,18 +103,22 @@ export default function MobileDragPreviewLayer({
         } as CSSProperties}
       >
         {cards.map((card, index) => (
-          <div
+          <DragGhost
+            card={card}
+            pile={
+              itemType === "field_stack"
+                ? state.board?.piles[item.index]
+                : undefined
+            }
             className={styles.card}
-            key={`${card.player}:${card.suit}:${card.value}`}
+            key={getCardKey(card)}
             style={
               {
                 "--card-top": `${index * STACK_CARD_GAP}px`,
                 "--card-z-index": `${index}`,
               } as CSSProperties
             }
-          >
-            <CardFace suit={card.suit} value={card.value} />
-          </div>
+          />
         ))}
       </div>
     </div>

@@ -12,6 +12,10 @@ import type SocketState from "./SocketState";
 import type { BoardLayout, BoardLayoutArea } from "./BoardLayout";
 import { getCardScaleMultiplier } from "./cardLayout";
 
+export function getCardKey(card: CardState) {
+  return card.player + ":" + card.value + "_" + card.suit;
+}
+
 export type CardLocation =
   | { type: "pounce"; cardIndex: number }
   | {
@@ -34,6 +38,26 @@ export type CardScreenGeometry = {
   x: number;
   y: number;
 };
+
+type CardCenter = Pick<CardScreenGeometry, "centerX" | "centerY">;
+
+// Measure in screen pixels, since player cards, cursor previews and center
+// piles can all have different scales. Ignore rounding and small pile offsets.
+export function getRemainingDragFraction(
+  source: CardCenter,
+  ghost: CardCenter,
+  destination: CardCenter
+): number {
+  const distanceToTarget = (point: CardCenter) =>
+    Math.hypot(
+      point.centerX - destination.centerX,
+      point.centerY - destination.centerY
+    );
+  const remaining = distanceToTarget(ghost);
+  if (remaining <= 1) return 0;
+  const full = distanceToTarget(source);
+  return remaining >= full - 1 ? 1 : remaining / full;
+}
 
 const FIELD_CARD_JITTER_DEGREES = 8;
 

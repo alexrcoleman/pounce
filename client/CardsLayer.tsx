@@ -1,5 +1,6 @@
 import { observer } from "mobx-react-lite";
 import Card from "./Card";
+import { getCardKey } from "./cardGeometry";
 import { useCallback } from "react";
 import { Move } from "../shared/MoveHandler";
 import {
@@ -178,10 +179,6 @@ export default observer(function CardsLayer({
 
   return <>{cards}</>;
 });
-
-export function getCardKey(card: CardState) {
-  return card.player + ":" + card.value + "_" + card.suit;
-}
 
 function getRemoteDraggedCardKeys(
   hands: CursorState[],
