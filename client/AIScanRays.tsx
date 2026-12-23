@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import {
   CARD_HEIGHT,
   CARD_WIDTH,
-  getBoardPileCardLocation,
+  FIELD_STACK_CARD_GAP,
 } from "../shared/CardLocations";
 import type { BoardState } from "../shared/GameUtils";
 import styles from "./AIScanRays.module.css";
@@ -40,9 +40,7 @@ export default observer(function AIScanRays({
   }, [nextExpiry]);
 
   if (activeScans.length === 0) return null;
-  const fieldArea = { type: "field" } as const;
-  const fieldCardScale = layout.getScale(fieldArea) * CARD_BASE_SCALE;
-
+  const fieldCardScale = layout.field.scale * CARD_BASE_SCALE;
   return (
     <svg
       aria-hidden="true"
@@ -59,10 +57,8 @@ export default observer(function AIScanRays({
         const targets = scan.piles.flatMap((pileIndex) => {
           if (!board.pileLocs[pileIndex] || !board.piles[pileIndex]) return [];
           const topIndex = Math.max(0, board.piles[pileIndex].length - 1);
-          const [x, y] = layout.mapPoint(
-            getBoardPileCardLocation(board, pileIndex, topIndex),
-            fieldArea
-          );
+          const [x, top] = layout.piles[pileIndex];
+          const y = top + topIndex * FIELD_STACK_CARD_GAP * layout.field.scale;
           return [{
             pileIndex,
             x2: x + (CARD_WIDTH * fieldCardScale) / 2,

@@ -1,10 +1,4 @@
 import { observer } from "mobx-react-lite";
-import {
-  CARD_HEIGHT,
-  CARD_WIDTH,
-  PLAYER_STACK_CARD_GAP,
-  getPlayerStackLocation,
-} from "../shared/CardLocations";
 import { CursorLocation } from "../shared/GameUtils";
 import { Move } from "../shared/MoveHandler";
 import { CardDnDItem } from "./CardDnDItem";
@@ -14,7 +8,7 @@ import StackDragTarget, {
 } from "./StackDragTarget";
 import { useClientContext } from "./ClientContext";
 import { useBoardLayout } from "./BoardLayout";
-import { getCardScaleMultiplier } from "./cardLayout";
+import { stackGap } from "./cardLayout";
 
 export default observer(function ActivePlayerStackTargets({
   onUpdateDragHover,
@@ -30,34 +24,20 @@ export default observer(function ActivePlayerStackTargets({
     return null;
   }
   const stacks = state.board!.players[activePlayerIndex].stacks;
-  const playerArea = { type: "player", playerIndex: activePlayerIndex } as const;
-  const scale = layout.getScale(playerArea);
-  const isFullSizeActivePlayer =
-    layout.mode !== "compact" ||
-    layout.fullSizePlayerIndices.includes(activePlayerIndex);
-  const cardScale = getCardScaleMultiplier({
-    area: playerArea,
-    cardPlayer: activePlayerIndex,
-    fullSizePlayerIndices: layout.fullSizePlayerIndices,
-    isScaleDown: !isFullSizeActivePlayer,
-    mode: layout.mode,
-  });
+  const hand = layout.hands[activePlayerIndex];
   const hasEmptyStack = stacks.some((stack) => stack.length === 0);
   const stackTargets = stacks.map((stack, index) => {
-    const [left, top] = layout.mapPoint(
-      getPlayerStackLocation(activePlayerIndex, index, 0, activePlayerIndex),
-      playerArea
-    );
-    const visualWidth = CARD_WIDTH * cardScale * scale;
+    const left = hand.columns[index + 1];
+    const top = hand.workTop;
+    const visualWidth = hand.cardWidth;
     const visualHeight =
-      (CARD_HEIGHT * cardScale +
-        Math.max(stack.length - 1, 0) * PLAYER_STACK_CARD_GAP) *
-      scale;
-
+      hand.cardHeight +
+      Math.max(stack.length - 1, 0) * stackGap(hand, stack.length);
     return {
       index,
       left,
       stack,
+      visualHeight,
       centerX: left + visualWidth / 2,
       centerY: top + visualHeight / 2,
       top,
@@ -87,15 +67,15 @@ export default observer(function ActivePlayerStackTargets({
   };
   return (
     <>
-      {stackTargets.map(({ stack, index, left, top }) => {
+      {stackTargets.map(({ stack, index, left, top, visualHeight }) => {
         return (
           <StackDragTarget
             onUpdateDragTarget={onUpdateDragHover}
             key={index}
             left={left}
             top={top}
-            scale={scale}
-            cardScale={cardScale}
+            width={hand.cardWidth}
+            height={visualHeight}
             stack={stack}
             cursorLocation={{
               type: "solitaire_slot",

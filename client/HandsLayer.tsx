@@ -9,23 +9,14 @@ import {
   isCardCursorLocation,
 } from "../shared/GameUtils";
 import { useClientContext } from "./ClientContext";
-import { FIELD_LEFT, FIELD_TOP, useBoardLayout } from "./BoardLayout";
-import { CARD_BASE_SCALE, getCardScaleMultiplier } from "./cardLayout";
-import {
-  CARD_HEIGHT,
-  CARD_WIDTH,
-  FIELD_PILE_AREA_SIZE,
-  PLAYER_STACK_CARD_GAP,
-  getPlayerLocation,
-  getPlayerStackLocation,
-} from "../shared/CardLocations";
+import { useBoardLayout } from "./BoardLayout";
+import { fieldPoint, stackGap } from "./cardLayout";
 import {
   type CardLocation,
   type CardScreenGeometry,
   getCardKey,
   getCardRotationDegrees,
   getCardScreenGeometry,
-  getPosition,
 } from "./cardGeometry";
 
 type CardWithLocation = { card: CardState; location: CardLocation };
@@ -42,10 +33,6 @@ export default observer(function HandsLayer() {
   const layout = useBoardLayout();
   const hands = state.hands;
   const activePlayerIndex = state.getActivePlayerIndex();
-  const fullSizePlayerIndices =
-    layout.mode === "compact"
-      ? layout.fullSizePlayerIndices
-      : [activePlayerIndex];
   const board = state.board!;
   const showScanRays = settings.showAIScanRays && state.canShowAIScanRays;
   const cardsWithLocation: CardWithLocation[] = [
@@ -109,16 +96,16 @@ export default observer(function HandsLayer() {
   cardsWithLocation.forEach((cardWithLoc) => {
     const card = cardWithLoc.card;
     const location = cardWithLoc.location;
-    const isScaleDown =
-      location.type !== "field_stack" &&
-      !fullSizePlayerIndices.includes(card.player);
+    const stackLength =
+      location.type === "solitaire"
+        ? board.players[card.player].stacks[location.pileIndex].length
+        : 1;
     cardLocs.set(getCardKey(card), {
       geometry: getCardScreenGeometry({
         card,
-        isScaleDown,
+        stackLength,
         layout,
         location,
-        position: getPosition(card, state, location),
         rotationDegrees: getCardRotationDegrees(board, card, location),
       }),
       location,
@@ -139,67 +126,40 @@ export default observer(function HandsLayer() {
         ...target.geometry,
         centerY:
           target.geometry.centerY +
-          PLAYER_STACK_CARD_GAP * target.geometry.layoutScale,
+          stackGap(
+            layout.hands[location.player],
+            board.players[location.player].stacks[target.location.pileIndex]
+              .length
+          ),
       };
     }
 
     if (location.type === "field_slot") {
-      const fieldArea = { type: "field" } as const;
-      const layoutScale = layout.getScale(fieldArea);
-      const [x, y] = layout.mapPoint(
-        [
-          FIELD_LEFT + location.position[0] * FIELD_PILE_AREA_SIZE,
-          FIELD_TOP + location.position[1] * FIELD_PILE_AREA_SIZE,
-        ],
-        fieldArea
-      );
+      const field = layout.field;
+      const [x, y] = fieldPoint(field, location.position);
       return {
-        centerX: x + (CARD_WIDTH * CARD_BASE_SCALE * layoutScale) / 2,
-        centerY: y + (CARD_HEIGHT * CARD_BASE_SCALE * layoutScale) / 2,
-        layoutScale,
+        centerX: x + field.cardWidth / 2,
+        centerY: y + field.cardHeight / 2,
+        layoutScale: field.scale,
       };
     }
-
-    if (!board.players[location.player]) {
-      return null;
-    }
-
-    const playerArea = {
-      type: "player",
-      playerIndex: location.player,
-    } as const;
-    const layoutScale = layout.getScale(playerArea);
-    const cardScale = getCardScaleMultiplier({
-      area: playerArea,
-      cardPlayer: location.player,
-      fullSizePlayerIndices,
-      isScaleDown: !fullSizePlayerIndices.includes(location.player),
-      mode: layout.mode,
-    });
-    const [x, y] = layout.mapPoint(
-      getPlayerStackLocation(
-        location.player,
-        location.pileIndex,
-        0,
-        activePlayerIndex
-      ),
-      playerArea
-    );
+    const hand = layout.hands[location.player];
+    if (!hand) return null;
     return {
-      centerX: x + (CARD_WIDTH * cardScale * layoutScale) / 2,
-      centerY: y + (CARD_HEIGHT * cardScale * layoutScale) / 2,
-      layoutScale,
+      centerX: hand.columns[location.pileIndex + 1] + hand.cardWidth / 2,
+      centerY: hand.workTop + hand.cardHeight / 2,
+      layoutScale: hand.scale,
     };
   };
   const getScanOrigin = (playerIndex: number): [number, number] | null => {
     const location = hands[playerIndex]?.location;
     const cursor = location && getCursorGeometry(location);
-    if (cursor && cursor.layoutScale > 0) return [cursor.centerX, cursor.centerY];
+    if (cursor && cursor.layoutScale > 0)
+      return [cursor.centerX, cursor.centerY];
 
-    const playerArea = { type: "player", playerIndex } as const;
-    if (layout.getScale(playerArea) === 0) return null;
-    const [, top] = getPlayerLocation(playerIndex, activePlayerIndex);
-    return layout.mapPoint([16, top + 27], playerArea);
+    const hand = layout.hands[playerIndex];
+    if (!hand?.scale) return null;
+    return [hand.left + hand.width / 2, hand.workTop];
   };
   return (
     <>

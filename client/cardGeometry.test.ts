@@ -1,9 +1,24 @@
 import assert from "node:assert/strict";
 import {
+  CARD_HEIGHT,
+  CARD_WIDTH,
+  FIELD_STACK_CARD_GAP,
+} from "../shared/CardLocations";
+import {
   getLandingDurationMs,
   getRemainingDragFraction,
   nearestRotation,
 } from "./cardGeometry";
+import {
+  fieldPoint,
+  fieldPosition,
+  placePiles,
+  stackGap,
+  type Field,
+  type Point,
+  type Rect,
+} from "./cardLayout";
+import { createBoardLayout } from "./tableLayout";
 
 const source = { centerX: 10, centerY: 20 };
 const destination = { centerX: 310, centerY: 420 };
@@ -29,3 +44,126 @@ assert.equal(getLandingDurationMs(0, -120, 0), 240, "turn in place");
 assert.equal(getLandingDurationMs(0, 0, 0.35), 120, "ease into full size");
 assert.equal(getLandingDurationMs(30, 90, 0), 210, "finish a turn after travel");
 assert.equal(getLandingDurationMs(500, 180, 0), 500, "keep full toss timing");
+
+const epsilon = 0.00001;
+const close = (a: number, b: number) =>
+  assert.ok(Math.abs(a - b) < epsilon, `${a} ≠ ${b}`);
+function assertSeparate(a: Rect, b: Rect) {
+  assert.ok(
+    a.left + a.width <= b.left + epsilon ||
+      b.left + b.width <= a.left + epsilon ||
+      a.top + a.height <= b.top + epsilon ||
+      b.top + b.height <= a.top + epsilon,
+    `Overlapping rectangles ${JSON.stringify([a, b])}`
+  );
+}
+
+function checkCrowdedField(field: Field, positions: Point[]) {
+  const points = placePiles(
+    field,
+    positions,
+    positions.map(() => true)
+  );
+  // Check the entire rotated envelope of a full foundation, not just its center.
+  const angle = (7 * Math.PI) / 180;
+  const width =
+    field.cardWidth * Math.cos(angle) + field.cardHeight * Math.sin(angle);
+  const height =
+    field.cardHeight * Math.cos(angle) + field.cardWidth * Math.sin(angle);
+  const bounds = points.map(([x, y]) => ({
+    left: x - (width - field.cardWidth) / 2,
+    top: y - (height - field.cardHeight) / 2,
+    width,
+    height: height + 12 * FIELD_STACK_CARD_GAP * field.scale,
+  }));
+  bounds.forEach((box, i) => {
+    assert.ok(box.left > field.left && box.top > field.top);
+    assert.ok(box.left + box.width < field.left + field.width);
+    assert.ok(box.top + box.height < field.top + field.height);
+    for (const other of bounds.slice(i + 1)) assertSeparate(box, other);
+  });
+}
+
+const screens = [
+  [320, 568],
+  [390, 844],
+  [844, 390],
+  [1024, 768],
+  [900, 520],
+  [1366, 768],
+  [1440, 900],
+  [2560, 1080],
+];
+const scattered: Point[] = Array.from({ length: 24 }, (_, i) => [
+  (i * 0.7123) % 1,
+  (i * 0.14159) % 1,
+]);
+const clustered: Point[] = scattered.map(() => [0.5, 0.5]);
+for (const [width, height] of screens) {
+  for (const zoom of [0.5, 1, 2]) {
+    for (const playerCount of [2, 3, 4, 5, 6]) {
+      const activePlayerIndex = playerCount - 1;
+      const options = {
+        viewport: { width, height },
+        playerCount,
+        activePlayerIndex,
+        isTouchDevice: width < 900,
+        zoom,
+        focusedPlayerIndex: null,
+      };
+      const layout = createBoardLayout({ ...options, isLeftHanded: false });
+      const { field, hands } = layout;
+      const active = hands[activePlayerIndex];
+      if (layout.mode !== "touchLandscape") {
+        assert.ok(field.top + field.height < active.top);
+        close(active.left + active.width / 2, field.left + field.width / 2);
+      }
+      if (layout.mode === "standard") {
+        const mirrored = createBoardLayout({ ...options, isLeftHanded: true });
+        assert.ok(
+          mirrored.hands[0].left < mirrored.field.left &&
+            field.left < hands[0].left
+        );
+      }
+      for (let i = 0; i < hands.length; i++) {
+        const hand = hands[i];
+        assert.ok(hand.cardWidth > 0);
+        close(hand.cardHeight / hand.cardWidth, CARD_HEIGHT / CARD_WIDTH);
+        assert.ok(hand.columns[0] >= hand.left);
+        assert.ok(hand.columns[6] + hand.cardWidth <= hand.left + hand.width);
+        assert.ok(hand.pounceTop > hand.workTop);
+        assert.ok(hand.pounceTop + hand.cardHeight < hand.top + hand.height);
+        assert.ok(
+          hand.workTop + 12 * stackGap(hand, 13) + hand.cardHeight <
+            hand.top + hand.height
+        );
+        assertSeparate(hand, field);
+        for (const other of hands.slice(i + 1)) assertSeparate(hand, other);
+      }
+      close(field.cardHeight / field.cardWidth, CARD_HEIGHT / CARD_WIDTH);
+      const [x, y] = fieldPoint(field, [0.35, 0.83]);
+      const [u, v] = fieldPosition(field, x - field.left, y - field.top);
+      close(u, 0.35);
+      close(v, 0.83);
+      if (playerCount === 6) {
+        checkCrowdedField(field, clustered);
+        checkCrowdedField(field, scattered);
+        if (layout.mode === "compact") {
+          const focused = createBoardLayout({
+            ...options,
+            isLeftHanded: false,
+            focusedPlayerIndex: 1,
+          });
+          assert.deepEqual(focused.fullSizePlayerIndices, [
+            activePlayerIndex,
+            1,
+          ]);
+          assert.equal(focused.hands[0].scale, 0);
+          assert.deepEqual(focused.hands[activePlayerIndex], active);
+          assertSeparate(focused.field, focused.hands[1]);
+          checkCrowdedField(focused.field, clustered);
+        }
+      }
+    }
+  }
+}

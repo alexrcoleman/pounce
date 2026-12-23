@@ -1,6 +1,7 @@
 import type { CardState } from "../shared/GameUtils";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { stackGap } from "./cardLayout";
 import CardFace from "./CardFace";
 import { useDragHandoff } from "./DragGhost";
 import React from "react";
@@ -21,7 +22,10 @@ import {
   getCardScreenGeometry,
   getPosition,
 } from "./cardGeometry";
-import { useRoundEndCardPresentation, useRoundEndSequence } from "./RoundEndSequence";
+import {
+  useRoundEndCardPresentation,
+  useRoundEndSequence,
+} from "./RoundEndSequence";
 
 const CLICK_DRAG_SUPPRESSION_DISTANCE_PX = 8;
 
@@ -97,12 +101,12 @@ const CardContentMemo = observer(function CardContent({
     location.type === "field_stack"
       ? board.piles[location.stackIndex]
       : location.type === "pounce"
-      ? player.pounceDeck
-      : location.type === "flippedDeck"
-      ? player.flippedDeck
-      : location.type === "solitaire"
-      ? player.stacks[location.pileIndex]
-      : player.deck;
+        ? player.pounceDeck
+        : location.type === "flippedDeck"
+          ? player.flippedDeck
+          : location.type === "solitaire"
+            ? player.stacks[location.pileIndex]
+            : player.deck;
   const zIndex = location.cardIndex;
 
   let faceUp = computed(() => {
@@ -113,14 +117,6 @@ const CardContentMemo = observer(function CardContent({
       location.type === "solitaire"
     );
   }).get();
-
-  const fullSizePlayerIndices =
-    layout.mode !== "standard"
-      ? layout.fullSizePlayerIndices
-      : [activePlayerIndex];
-  const scaleDown =
-    location.type !== "field_stack" &&
-    !fullSizePlayerIndices.includes(card.player);
 
   const nextSource = computed(() => getSource(card, state, location)).get();
   const sourceKey = getSourceKey(nextSource);
@@ -138,18 +134,29 @@ const CardContentMemo = observer(function CardContent({
     board,
     card,
     location,
-    rotationOffset.current * 2
+    rotationOffset.current * 0.65
   );
 
   const geometry = getCardScreenGeometry({
     area: layoutArea,
     card,
-    isScaleDown: scaleDown,
+    stackLength: pile.length,
     layout,
     location,
-    position: [positionX, positionY],
     rotationDegrees: cardRotation,
   });
+  // Keep each covered rank and suit inside the exposed strip, even in
+  // a king-to-ace run. The top card always retains its normal face.
+  const covered =
+    location.type === "solitaire" && location.cardIndex < pile.length - 1;
+  const cornerScale =
+    covered && geometry.screenScale
+      ? Math.min(
+          1,
+          stackGap(layout.hands[card.player], pile.length) /
+            (22 * geometry.screenScale)
+        )
+      : 1;
   const zIndexBase =
     geometry.area.type === "player" &&
     layout.fullSizePlayerIndices.includes(card.player)
@@ -179,32 +186,9 @@ const CardContentMemo = observer(function CardContent({
   const item = useMemo(
     () =>
       source.type === "field_stack"
-        ? {
-            index: source.index,
-            initialPosition: [
-              board.pileLocs[source.index][0],
-              board.pileLocs[source.index][1],
-            ] as [number, number],
-            initialClientPosition: [visualGeometry.x, visualGeometry.y] as [
-              number,
-              number
-            ],
-          }
-        : {
-            source,
-            card: toJS(card),
-            initialClientPosition: [visualGeometry.x, visualGeometry.y] as [
-              number,
-              number
-            ],
-          },
-    [
-      source,
-      JSON.stringify(toJS(card)),
-      getFieldStackInitialPositionKey(board, source),
-      visualGeometry.x,
-      visualGeometry.y,
-    ]
+        ? { index: source.index }
+        : { source, card: toJS(card) },
+    [source, JSON.stringify(toJS(card))]
   );
   const [{ isDragging }, drag, preview] = useDrag(
     () =>
@@ -306,6 +290,7 @@ const CardContentMemo = observer(function CardContent({
         {
           zIndex: visualZIndex,
           "--c": color,
+          "--corner-scale": roundEndPresentation ? 1 : cornerScale,
           "--card-transition-delay": `${
             roundEndPresentation?.transitionDelayMs ?? 0
           }ms`,
@@ -480,17 +465,6 @@ function getSourceKey(source: SourceType): string {
     case "pounce":
       return source.type;
   }
-}
-
-function getFieldStackInitialPositionKey(
-  board: { pileLocs: [number, number, number][] },
-  source: SourceType
-): string {
-  if (source.type !== "field_stack") {
-    return "";
-  }
-
-  return board.pileLocs[source.index]?.join(":") ?? "";
 }
 
 function canDragSource(source: SourceType): boolean {

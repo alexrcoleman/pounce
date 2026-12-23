@@ -1,5 +1,5 @@
 import styles from "./Header.module.css";
-import BorderOutlined from "@ant-design/icons/BorderOutlined";
+import FlagOutlined from "@ant-design/icons/FlagOutlined";
 import CheckSquareOutlined from "@ant-design/icons/CheckSquareOutlined";
 import CloseOutlined from "@ant-design/icons/CloseOutlined";
 import OrderedListOutlined from "@ant-design/icons/OrderedListOutlined";
@@ -49,9 +49,8 @@ export default observer(function Header(props: Props) {
     board,
     stuckOptions
   );
-  const isActivePlayerStuck = stuckStatus.playerIndices.includes(
-    activePlayerIndex
-  );
+  const isActivePlayerStuck =
+    stuckStatus.playerIndices.includes(activePlayerIndex);
   const canTogglePause = isStarted && isHost && !board?.pendingPounce;
   const canSendReactions =
     board != null &&
@@ -64,9 +63,53 @@ export default observer(function Header(props: Props) {
     !isHost &&
     props.roomId != null &&
     props.roomId.toLowerCase() !== "offline";
+  const roomType =
+    props.roomId === "LAN"
+      ? "LAN"
+      : props.roomId?.toLowerCase() === "offline"
+        ? "Offline"
+        : "Online";
   const showHeaderControls = props.isRoundEndAnimationActive !== true;
   return (
     <>
+      {showHeaderControls && !showRoomCode && (
+        <div className={styles.brand}>
+          <svg aria-hidden="true" viewBox="0 0 44 42" width="36" height="36">
+            <rect
+              x="3"
+              y="7"
+              width="23"
+              height="31"
+              rx="3"
+              fill="#e2b069"
+              stroke="#573521"
+              transform="rotate(-15 16 23)"
+            />
+            <g transform="rotate(12 26 20)">
+              <rect
+                x="14"
+                y="3"
+                width="24"
+                height="33"
+                rx="3"
+                fill="#fff5db"
+                stroke="#573521"
+              />
+              <path
+                fill="#bb2236"
+                d="M26 26C5 10 25 11 26 17C28 11 46 10 26 26Z"
+              />
+            </g>
+          </svg>
+          Pounce
+          <span>
+            {roomType}
+            {isStarted && board?.players.length
+              ? ` · Round ${board.players[0].scores.length + 1}`
+              : ""}
+          </span>
+        </div>
+      )}
       {showHeaderControls && showRoomCode ? (
         <div className={styles.roomCodeBadge}>
           <span>Room</span>
@@ -94,9 +137,7 @@ export default observer(function Header(props: Props) {
           {canTogglePause ? (
             <HeaderPauseButton
               isPaused={isPaused}
-              onToggle={() =>
-                socket?.emit("set_paused", { paused: !isPaused })
-              }
+              onToggle={() => socket?.emit("set_paused", { paused: !isPaused })}
             />
           ) : null}
           {board != null && board.pouncer == null ? (
@@ -134,10 +175,7 @@ export default observer(function Header(props: Props) {
         </div>
       ) : null}
       {settings.isSettingsOpen ? (
-        <SettingsDialog
-          onLeaveRoom={props.onLeaveRoom}
-          roomId={props.roomId}
-        />
+        <SettingsDialog onLeaveRoom={props.onLeaveRoom} roomId={props.roomId} />
       ) : null}
     </>
   );
@@ -376,9 +414,7 @@ function FramerateIndicator() {
   const fps = useFramerate();
   const fpsText = fps == null ? "--" : String(fps);
   const label =
-    fps == null
-      ? "Measuring framerate"
-      : `Framerate ${fps} frames per second`;
+    fps == null ? "Measuring framerate" : `Framerate ${fps} frames per second`;
 
   return (
     <div className={styles.framerateIndicator} aria-label={label} title={label}>
@@ -524,7 +560,7 @@ function HeaderStuckButton({
   const label = isStuck ? "Clear stuck mark" : "Mark yourself stuck";
   const buttonLabel =
     stuckCount > 0 ? `${stuckCount}/${stuckTotal} stuck` : "I'm stuck";
-  const Icon = isStuck ? CheckSquareOutlined : BorderOutlined;
+  const Icon = isStuck ? CheckSquareOutlined : FlagOutlined;
 
   return (
     <DesktopOnlyTooltip title={label}>
@@ -559,7 +595,7 @@ function HeaderPauseButton({
       <button
         aria-label={label}
         aria-pressed={isPaused}
-        className={`${styles.floatingButton} ${styles.iconButton}`}
+        className={`${styles.floatingButton} ${styles.iconButton} ${styles.pauseButton}`}
         onClick={onToggle}
         type="button"
       >
@@ -567,6 +603,9 @@ function HeaderPauseButton({
           aria-hidden="true"
           className={isPaused ? styles.playIcon : styles.pauseIcon}
         />
+        <span className={styles.wideLabel}>
+          {isPaused ? "Resume" : "Pause"}
+        </span>
       </button>
     </DesktopOnlyTooltip>
   );
@@ -603,6 +642,7 @@ function HeaderScoreboardButton({
             className={styles.scoresIcon}
             rev={undefined}
           />
+          <span className={styles.wideLabel}>Scores</span>
         </button>
       </DesktopOnlyTooltip>
       <Modal

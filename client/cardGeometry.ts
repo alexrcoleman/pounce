@@ -2,6 +2,7 @@ import type { BoardState, CardState } from "../shared/GameUtils";
 import {
   CARD_HEIGHT,
   CARD_WIDTH,
+  FIELD_STACK_CARD_GAP,
   getBoardPileCardLocation,
   getPlayerDeckLocation,
   getPlayerFlippedDeckLocation,
@@ -10,7 +11,7 @@ import {
 } from "../shared/CardLocations";
 import type SocketState from "./SocketState";
 import type { BoardLayout, BoardLayoutArea } from "./BoardLayout";
-import { getCardScaleMultiplier } from "./cardLayout";
+import { CARD_BASE_SCALE, stackGap } from "./cardLayout";
 
 export function getCardKey(card: CardState) {
   return card.player + ":" + card.value + "_" + card.suit;
@@ -77,7 +78,7 @@ export function getLandingDurationMs(
   return Math.max(travelMs, Math.round(120 + Math.abs(turnDegrees)));
 }
 
-const FIELD_CARD_JITTER_DEGREES = 8;
+const FIELD_CARD_JITTER_DEGREES = 2;
 
 export function getPosition(
   card: CardState,
@@ -135,7 +136,7 @@ export function getFieldCardRotationDegrees(
   stackIndex: number
 ) {
   return (
-    board.pileLocs[stackIndex][2] * 360 +
+    (board.pileLocs[stackIndex][2] - 0.5) * 10 +
     getCardJitter(card) * FIELD_CARD_JITTER_DEGREES
   );
 }
@@ -155,30 +156,41 @@ export function getCardRotationDegrees(
 export function getCardScreenGeometry({
   area,
   card,
-  isScaleDown,
+  stackLength,
   layout,
   location,
-  position,
   rotationDegrees,
 }: {
   area?: BoardLayoutArea;
   card: CardState;
-  isScaleDown: boolean;
+  stackLength: number;
   layout: BoardLayout;
   location: CardLocation;
-  position: [number, number];
   rotationDegrees: number;
 }): CardScreenGeometry {
   const layoutArea = area ?? getCardLayoutArea(card, location);
-  const [x, y] = layout.mapPoint(position, layoutArea);
-  const layoutScale = layout.getScale(layoutArea);
-  const cardScale = getCardScaleMultiplier({
-    area: layoutArea,
-    cardPlayer: card.player,
-    fullSizePlayerIndices: layout.fullSizePlayerIndices,
-    isScaleDown,
-    mode: layout.mode,
-  });
+  const cardScale = CARD_BASE_SCALE;
+  let x: number;
+  let y: number;
+  let layoutScale: number;
+  if (location.type === "field_stack") {
+    layoutScale = layout.field.scale;
+    [x, y] = layout.piles[location.stackIndex];
+    y += location.cardIndex * FIELD_STACK_CARD_GAP * layoutScale;
+  } else {
+    const hand = layout.hands[card.player];
+    layoutScale = hand.scale;
+    if (location.type === "solitaire") {
+      x = hand.columns[location.pileIndex + 1];
+      y = hand.workTop + location.cardIndex * stackGap(hand, stackLength);
+    } else {
+      const pounce = location.type === "pounce";
+      x = hand.columns[pounce ? 0 : location.type === "deck" ? 6 : 5];
+      y =
+        (pounce ? hand.pounceTop : hand.workTop) +
+        Math.min(20, location.cardIndex) * 0.12 * layoutScale;
+    }
+  }
   const screenScale = cardScale * layoutScale;
   return {
     area: layoutArea,
@@ -198,10 +210,10 @@ function getCardJitter(card: CardState) {
     card.suit === "hearts"
       ? 1
       : card.suit === "spades"
-      ? 2
-      : card.suit === "diamonds"
-      ? 3
-      : 4;
+        ? 2
+        : card.suit === "diamonds"
+          ? 3
+          : 4;
   const value = card.player * 101 + card.value * 17 + suitValue * 31;
   return (((value * 9301 + 49297) % 233280) / 233280) * 2 - 1;
 }

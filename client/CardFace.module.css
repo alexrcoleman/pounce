@@ -44,8 +44,10 @@ background-repeat: repeat; */
   text-align: center;
 }
 .cornerTopLeft {
+  transform-origin: 0 0;
+  transform: scale(var(--corner-scale, 1));
   left: 2px;
-  top: 2px;
+  top: calc(2px * var(--corner-scale, 1));
 }
 .cornerBottomRight {
   right: 2px;
@@ -125,7 +127,7 @@ background-repeat: repeat; */
 
 :global([data-card-readability="easy"]) .cornerTopLeft {
   left: 3px;
-  top: 3px;
+  top: calc(3px * var(--corner-scale, 1));
 }
 
 :global([data-card-readability="easy"]) .cornerBottomRight {

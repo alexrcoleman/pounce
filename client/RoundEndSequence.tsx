@@ -13,14 +13,8 @@ import type { BoardState, CardState, PlayerState } from "../shared/GameUtils";
 import {
   CARD_HEIGHT,
   CARD_WIDTH,
-  getPlayerLocation,
 } from "../shared/CardLocations";
 import {
-  FIELD_LEFT,
-  FIELD_SIZE,
-  FIELD_TOP,
-  PLAYER_HEIGHT,
-  PLAYER_WIDTH,
   type BoardLayout,
   useBoardLayout,
 } from "./BoardLayout";
@@ -152,7 +146,7 @@ const SORT_MOVE_MS = scaleMotionMs(760);
 const POUNCE_TALLY_OFFSET_MS = Math.round(POUNCE_MOVE_MS * 0.8);
 const CENTER_TALLY_OFFSET_MS = Math.round(SORT_MOVE_MS * 0.8);
 const CEREMONY_CARD_Z_INDEX = 70000;
-const FIELD_AREA = { type: "field" } as const;
+
 
 const defaultContext: RoundEndSequenceContextValue = {
   getCardPresentation: () => null,
@@ -506,25 +500,16 @@ function getPlayerTallyTarget(
   layout: BoardLayout,
   playerIndex: number
 ): ScreenTarget {
-  const activePlayerIndex = layout.fullSizePlayerIndices[0] ?? playerIndex;
-  const playerArea = { type: "player", playerIndex } as const;
-  const [playerLeft, playerTop] = getPlayerLocation(
-    playerIndex,
-    activePlayerIndex
-  );
-  const localX = playerLeft + PLAYER_WIDTH / 2 - CARD_WIDTH / 2;
-  const localY = playerTop + PLAYER_HEIGHT / 2 - CARD_HEIGHT / 2;
-  const [x, y] = layout.mapPoint([localX, localY], playerArea);
-  const [labelX, labelY] = layout.mapPoint(
-    [localX + CARD_WIDTH / 2, localY - 14],
-    playerArea
-  );
-
+  const hand = layout.hands[playerIndex];
+  const labelX = hand.left + hand.width / 2;
+  const x = labelX - (CARD_WIDTH * hand.scale) / 2;
+  const y = hand.top + (hand.height - CARD_HEIGHT * hand.scale) / 2;
+  const labelY = y - 14 * hand.scale;
   return {
     labelX,
     labelY,
     rotationDegrees: 0,
-    screenScale: layout.getScale(playerArea),
+    screenScale: hand.scale,
     x,
     y,
   };
@@ -538,21 +523,12 @@ function getGatherTarget(
   const hash = hashString(cardKey);
   const angle = getHashUnit(hash, 0) * Math.PI * 2;
   const radius = 10 + getHashUnit(hash, 8) * 100;
-  const fieldX =
-    FIELD_LEFT +
-    FIELD_SIZE / 2 -
-    CARD_WIDTH / 2 +
-    Math.cos(angle) * radius;
-  const fieldY =
-    FIELD_TOP +
-    FIELD_SIZE / 2 -
-    CARD_HEIGHT / 2 +
-    Math.sin(angle) * radius;
-  const [x, y] = layout.mapPoint([fieldX, fieldY], FIELD_AREA);
-
+  const { field } = layout;
+  const x = field.left + field.width / 2 + (Math.cos(angle) * radius - CARD_WIDTH / 2) * field.scale;
+  const y = field.top + field.height / 2 + (Math.sin(angle) * radius - CARD_HEIGHT / 2) * field.scale;
   return {
     rotationDegrees: getSignedHashUnit(hash, 16) * 24 + (order % 7) - 3,
-    screenScale: layout.getScale(FIELD_AREA),
+    screenScale: field.scale,
     x,
     y,
   };

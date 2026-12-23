@@ -1,91 +1,133 @@
 import { observer } from "mobx-react-lite";
 import { PlayerState } from "../shared/GameUtils";
-import joinClasses from "./joinClasses";
 import styles from "./Player.module.css";
-import {
-  CARD_WIDTH,
-  getPlayerLocation,
-  getPlayerPounceCardLocation,
-} from "../shared/CardLocations";
 import { useClientContext } from "./ClientContext";
 import { useBoardLayout } from "./BoardLayout";
+import DesktopOnlyTooltip from "./DesktopOnlyTooltip";
 
 type Props = {
   player: PlayerState;
   playerIndex: number;
 };
 
-/**
- * Currently just shows the player's name and score on a badge, as well as pounce card count.
- */
 export default observer(function PlayerArea({ player, playerIndex }: Props) {
   const { state } = useClientContext();
-  const layout = useBoardLayout();
-  const isStarted = state.board?.isActive ?? false;
-  const [px, py] = getPlayerLocation(playerIndex, state.getActivePlayerIndex());
-  const playerArea = { type: "player", playerIndex } as const;
-  const scale = layout.getScale(playerArea);
-  const [badgeLeft, badgeTop] = layout.mapPoint([5, py + 15], playerArea);
-  const [pounceLeft, pounceTop] = getPlayerPounceCardLocation(
-    playerIndex,
-    0,
-    state.getActivePlayerIndex()
-  );
-  const [countLeft, countTop] = layout.mapPoint(
-    [pounceLeft, pounceTop - 20],
-    playerArea
-  );
-  const statusTitle = player.disconnected
+  const hand = useBoardLayout().hands[playerIndex];
+  if (!hand.scale) return null;
+  const {
+    left,
+    top,
+    width,
+    height,
+    columns,
+    workTop,
+    pounceTop,
+    cardWidth: cw,
+    full,
+  } = hand;
+  const count = player.pounceDeck.length;
+  const status = player.disconnected
     ? "Disconnected"
     : player.isWaitingForDeal
-    ? "Waiting for deal"
-    : player.isSpectating
-    ? "Spectating"
-    : undefined;
+      ? "Waiting for deal"
+      : player.isSpectating
+        ? "Spectating"
+        : null;
+  const details = [
+    player.name,
+    status,
+    state.board?.isActive && `${player.currentPoints} round points`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const label = (start: number, end: number, text: string) => (
+    <span
+      className={styles.label}
+      data-column={start}
+      style={{
+        left: columns[start] - left,
+        top: workTop - top - cw * 0.39,
+        width: columns[end] - columns[start] + cw,
+      }}
+    >
+      {text}
+    </span>
+  );
   return (
-    <>
-      <div
-        className={styles.card}
-        style={{
-          borderColor: player.color,
-          left: 0,
-          top: 0,
-          transform: `translate(${badgeLeft}px, ${badgeTop}px) scale(${scale})`,
-          zIndex: 20000,
-        }}
-      >
-        <div
-          className={joinClasses(
-            styles.connection,
-            player.disconnected
-              ? styles.disconnected
-              : player.isSpectating && styles.spectating
-          )}
-          title={statusTitle}
-        />
-        <span>
-          {player.name}
-          {isStarted && ` (Current: ${player.currentPoints})`}
-        </span>
-      </div>
-
-      {player.pounceDeck.length > 0 && (
-        <div
-          className={styles.pounceCount}
+    <div
+      className={styles.player}
+      data-full={full}
+      style={{
+        left,
+        top,
+        width,
+        height,
+        fontSize: Math.min(21, Math.max(9, cw * (full ? 0.28 : 0.35))),
+      }}
+    >
+      <DesktopOnlyTooltip title={details}>
+        <span
+          className={styles.name}
+          tabIndex={0}
+          aria-label={details}
           style={{
-            zIndex: 10000,
-            color: "white",
-            fontSize: "12px",
-            width: CARD_WIDTH,
-            textAlign: "center",
-            position: "absolute",
-            transform: `translate(${countLeft}px, ${countTop}px) scale(${scale})`,
-            transformOrigin: "0% 0%",
+            top: hand.nameTop - top,
+            left: full ? 0 : columns[1] - left,
+            width: full ? width : columns[6] + cw - columns[1],
+            height: cw * (full ? 0.66 : 0.8),
           }}
         >
-          {player.pounceDeck.length}
-        </div>
+          <span
+            className={styles.marker}
+            style={{ backgroundColor: player.color }}
+          />
+          <span className={styles.text}>{player.name}</span>
+          {status && <span className={styles.status}>{status}</span>}
+        </span>
+      </DesktopOnlyTooltip>
+      {full && cw >= 32 && (
+        <>
+          {label(0, 0, "Pounce")}
+          {label(1, 4, "Work piles")}
+          {label(5, 5, "Waste")}
+          {label(6, 6, "Stock")}
+        </>
       )}
-    </>
+      {(state.board?.isDealt || count > 0) && !status && (
+        <span
+          className={styles.pounceCount}
+          aria-label={`${count} cards left in Pounce`}
+          style={{
+            left: columns[0] - left,
+            fontSize:
+              cw < 19
+                ? Math.min(cw * 0.7, 11)
+                : full
+                  ? undefined
+                  : Math.min(cw * 0.365, 21),
+            top: pounceTop - top - cw * (full ? 0.6 : 0.78),
+            width: cw,
+            height: cw * (full ? 0.55 : 0.73),
+          }}
+        >
+          {cw >= 19 && (
+            <svg
+              viewBox="0 0 24 24"
+              width="1.2em"
+              height="1.2em"
+              fill="none"
+              aria-hidden="true"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinejoin="round"
+            >
+              <rect x="9" y="3" width="12" height="18" rx="1.5" />
+              <path d="M6 5 2 6.4 5.5 20" />
+            </svg>
+          )}
+          {count}
+        </span>
+      )}
+    </div>
   );
 });
