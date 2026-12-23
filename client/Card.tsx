@@ -256,9 +256,12 @@ const CardContentMemo = observer(function CardContent({
       roundEndPresentation == null
   );
   drag(cardRef);
+  // Only the cursor should show the opponent's card during the drag.
+  const carriedByOpponent =
+    isRemoteCursorDragged && !isAnimatingRoundEnd && !roundEndPresentation;
   const visualOpacity =
     roundEndPresentation?.opacity ??
-    (isDragging || isRemoteCursorDragged ? 0.25 : 1);
+    (carriedByOpponent ? 0 : isDragging ? 0.25 : 1);
   useEffect(() => {
     // React DnD clears the preview connection when the source handler changes,
     // which happens when a card becomes a draggable center field stack.
@@ -310,6 +313,7 @@ const CardContentMemo = observer(function CardContent({
           }ms`,
           "--card-transition-easing":
             roundEndPresentation?.transitionEasing ?? "ease-in-out",
+          "--card-fade-duration": carriedByOpponent ? "0ms" : undefined,
           "--r": visualGeometry.rotationDegrees + "deg",
           "--x": visualGeometry.x + "px",
           "--y": visualGeometry.y + "px",

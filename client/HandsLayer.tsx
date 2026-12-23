@@ -5,7 +5,6 @@ import { stableObject } from "./CardsLayer";
 import {
   CardState,
   CursorLocation,
-  getCursorItemCards,
   isCardCursorLocation,
 } from "../shared/GameUtils";
 import { useClientContext } from "./ClientContext";
@@ -182,13 +181,17 @@ export default observer(function HandsLayer() {
         const target = isCardCursorLocation(hand.location)
           ? cardLocs.get(getCardKey(hand.location))?.location
           : null;
+        const cards = state.remoteCursorCards[index];
+        const source =
+          cards.length === 1 ? cardLocs.get(getCardKey(cards[0])) : null;
         return (
           <CursorHand
             previewPile={
               target?.type === "field_stack" ? target.stackIndex : null
             }
             playerName={board.players[index].name}
-            cards={getCursorItemCards(hand)}
+            cards={cards}
+            source={source?.geometry}
             x={cursorGeometry.centerX}
             y={cursorGeometry.centerY}
             scale={cursorGeometry.layoutScale}
