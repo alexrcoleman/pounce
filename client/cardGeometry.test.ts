@@ -30,6 +30,8 @@ assert.equal(nearestRotation(125, 0), -55);
 assert.equal(nearestRotation(-125, 0), 55);
 assert.equal(nearestRotation(-87, 87), 93, "switch piles with a 6° turn");
 assert.equal(nearestRotation(87, -87), -93);
+assert.equal(nearestRotation(-45, 45), -45);
+assert.equal(nearestRotation(45, -45), 45);
 assert.equal(nearestRotation(350, 0), -10);
 assert.equal(nearestRotation(-10, 350), 350);
 assert.equal(nearestRotation(170, -170), -190);
@@ -43,15 +45,27 @@ assert.equal(getLandingDurationMs(500, 180, 0), 500, "keep full toss timing");
 
 const seven = { player: 0, value: 7, suit: "hearts" } as const;
 const board = createBoard(2);
-board.pileLocs[0][2] = 0;
+board.pileLocs[0][2] = 0.5;
+assert.equal(getFieldCardRotationDegrees(board, undefined, 0), 0);
 const jitter = getFieldCardRotationDegrees(board, seven, 0);
-for (let degrees = 0; degrees < 360; degrees++) {
-  board.pileLocs[0][2] = degrees / 360;
+const ace = { ...seven, value: 1 } as const;
+const two = { ...seven, value: 2 } as const;
+assert.notEqual(
+  getFieldCardRotationDegrees(board, ace, 0),
+  getFieldCardRotationDegrees(board, two, 0),
+  "cards in the same pile keep their individual tilt"
+);
+for (let tilt = -45; tilt <= 45; tilt++) {
+  board.pileLocs[0][2] = (tilt + 45) / 90;
   const angle = getFieldCardRotationDegrees(board, seven, 0);
-  assert.ok(Math.abs(angle) <= 90, "include card jitter in the turn limit");
-  const turns = (degrees + jitter - angle) / 180;
-  assert.ok(Math.abs(turns - Math.round(turns)) < 1e-8, "preserve pile tilt");
+  assert.ok(Math.abs(angle) <= 45, "include card jitter in the turn limit");
+  const expected = Math.max(-45, Math.min(45, tilt + jitter));
+  assert.ok(Math.abs(angle - expected) < 1e-8, "preserve tilt within the limit");
 }
+board.pileLocs[0][2] = 0;
+assert.equal(getFieldCardRotationDegrees(board, ace, 0), -45);
+board.pileLocs[0][2] = 1;
+assert.equal(getFieldCardRotationDegrees(board, two, 0), 45);
 
 const rival = { ...seven, player: 1 };
 const slot = { type: "field_stack", stackIndex: 0, cardIndex: 0 } as const;

@@ -93,6 +93,8 @@ export function getRemainingDragFraction(
 // Opposite ends of a playing card fit the same pile. Choose the nearest
 // half-turn equivalent when a card lands or returns to its source.
 export function nearestRotation(degrees: number, near: number): number {
+  // At a 90° tie, keep the target angle so +45° to -45° stays in range.
+  if (Math.abs(near - degrees) <= 90) return degrees;
   return degrees + 180 * Math.round((near - degrees) / 180);
 }
 
@@ -129,6 +131,7 @@ export function getLandingDurationMs(
   return Math.max(travelMs, Math.round(120 + Math.abs(turnDegrees)));
 }
 
+const MAX_FIELD_ROTATION_DEGREES = 45;
 const FIELD_CARD_JITTER_DEGREES = 8;
 
 export function getPosition(
@@ -183,14 +186,16 @@ export function getCardLayoutArea(
 
 export function getFieldCardRotationDegrees(
   board: BoardState,
-  card: CardState,
+  card: CardState | undefined,
   stackIndex: number
 ) {
-  const angle =
-    board.pileLocs[stackIndex][2] * 360 +
-    getCardJitter(card) * FIELD_CARD_JITTER_DEGREES;
-  // Include the jitter before choosing the orientation closest to upright.
-  return nearestRotation(angle, 0);
+  const pileAngle =
+    (board.pileLocs[stackIndex][2] * 2 - 1) * MAX_FIELD_ROTATION_DEGREES;
+  const jitter = card ? getCardJitter(card) * FIELD_CARD_JITTER_DEGREES : 0;
+  return Math.max(
+    -MAX_FIELD_ROTATION_DEGREES,
+    Math.min(MAX_FIELD_ROTATION_DEGREES, pileAngle + jitter)
+  );
 }
 
 export function getCardRotationDegrees(

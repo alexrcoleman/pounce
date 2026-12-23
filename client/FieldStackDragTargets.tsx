@@ -122,11 +122,7 @@ export default observer(function FieldStackDragTargets({
             left={left}
             top={top}
             scale={fieldScale}
-            rotate={
-              topCard
-                ? getFieldCardRotationDegrees(board, topCard, index)
-                : board.pileLocs[index][2] * 360
-            }
+            rotate={getFieldCardRotationDegrees(board, topCard, index)}
           />
         );
       })}
