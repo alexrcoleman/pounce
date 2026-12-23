@@ -52,7 +52,7 @@ export default observer(function Header(props: Props) {
   const isActivePlayerStuck = stuckStatus.playerIndices.includes(
     activePlayerIndex
   );
-  const canTogglePause = isStarted && isHost;
+  const canTogglePause = isStarted && isHost && !board?.pendingPounce;
   const canSendReactions =
     board != null &&
     socket != null &&

@@ -48,6 +48,7 @@ function isStuckVotingOpen(
 ): boolean {
   return (
     board.isActive &&
+    !board.pendingPounce &&
     (options.includePaused === true || !board.isPaused) &&
     !isRoundStartPending(board) &&
     !isGameOver(board)

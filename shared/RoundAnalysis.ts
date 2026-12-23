@@ -7,7 +7,7 @@ import {
   simulateDealQuality,
   type DealSimulationPlayerResult,
 } from "./DealSimulation";
-import type { BoardState, CardState } from "./GameUtils";
+import { getPouncerIndex, isGameOver, type BoardState, type CardState } from "./GameUtils";
 import type { Move } from "./MoveHandler";
 
 export type RoundSnapshotReason =
@@ -580,9 +580,7 @@ export function analyzeRoundSnapshots(
     });
   });
 
-  const pouncerIndex = finalBoard.players.findIndex(
-    (player) => !player.isSpectating && player.pounceDeck.length === 0
-  );
+  const pouncerIndex = getPouncerIndex(finalBoard);
   const activePlayerIndices = finalBoard.players
     .map((player, playerIndex) => ({ player, playerIndex }))
     .filter(({ player }) => !player.isSpectating)
@@ -882,7 +880,7 @@ function collectContestedCenterStats(
       }
     }
 
-    if (isRoundEndingBoard(snapshot.board)) {
+    if (isGameOver(snapshot.board, snapshot.time)) {
       return;
     }
 
@@ -901,12 +899,6 @@ function collectContestedCenterStats(
   });
 
   return stats;
-}
-
-function isRoundEndingBoard(board: BoardState): boolean {
-  return board.players.some(
-    (player) => !player.isSpectating && player.pounceDeck.length === 0
-  );
 }
 
 function getDeckCycles(

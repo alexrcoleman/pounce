@@ -81,6 +81,7 @@ export default observer(function SettingsDialog({
   const { settings, state, socket } = useClientContext();
   const isStarted = state.board?.isActive ?? false;
   const isPaused = state.board?.isPaused ?? false;
+  const canPauseOrRotate = isStarted && !state.board?.pendingPounce;
   const isHost = state.getIsHost();
   const serverAICount =
     state.board?.players.filter((p) => p.socketId == null).length ?? 0;
@@ -304,7 +305,7 @@ export default observer(function SettingsDialog({
             <SettingsSection title="Round">
               <div className={styles.buttonGrid}>
                 <Button
-                  disabled={!isStarted}
+                  disabled={!canPauseOrRotate}
                   onClick={() => {
                     socket?.emit("set_paused", { paused: !isPaused });
                     settings.closeSettings();
@@ -316,7 +317,7 @@ export default observer(function SettingsDialog({
                   Reset room
                 </Button>
                 <Button
-                  disabled={!isStarted}
+                  disabled={!canPauseOrRotate}
                   onClick={() => {
                     socket?.emit("rotate_decks");
                     settings.closeSettings();

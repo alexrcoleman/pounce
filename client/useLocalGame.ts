@@ -373,13 +373,23 @@ export default function useLocalGame(name: string | null, peer?: LanPeer) {
         if (event === "move") {
           const envelope = args[0] as ActionEnvelope<Move>;
           const ack = args[1] as ((args: ActionAck) => void) | undefined;
-          const didCompleteCountdown = completeRoundStartCountdown(room);
+          const acceptedAt = Date.now();
+          const didCompleteCountdown = completeRoundStartCountdown(
+            room,
+            acceptedAt
+          );
           const actionMove = resolveMoveForBoard(
             room.board,
             playerIndex,
             envelope.payload
           );
-          const result = executeMove(room.board, playerIndex, actionMove);
+          const result = executeMove(
+            room.board,
+            playerIndex,
+            actionMove,
+            undefined,
+            acceptedAt
+          );
           if (result == null) {
             if (didCompleteCountdown) {
               markRoomUpdated();
@@ -394,7 +404,6 @@ export default function useLocalGame(name: string | null, peer?: LanPeer) {
             });
             return;
           }
-          const acceptedAt = Date.now();
           recordRoundSnapshot(
             room,
             "move",
@@ -502,6 +511,7 @@ export default function useLocalGame(name: string | null, peer?: LanPeer) {
             emitHands();
           }
         } else if (event === "rotate_decks") {
+          if (room.board.pendingPounce) return;
           rotateRoomDecks(room);
           clearRoomStuckPlayers(room);
           recordRoundSnapshot(room, "manual_rotate", Date.now());

@@ -195,7 +195,7 @@ export default class SocketState {
   get isGameOver() {
     // makeAutoObservable treats getters as computed, so observers only update
     // when this broad pounce-deck scan changes the boolean result.
-    return this.board != null && isGameOver(this.board);
+    return this.board != null && isGameOver(this.board, this.lastTime);
   }
   updateHands(hands: CursorState[], versions: number[] = []) {
     this.hands = applyDeepUpdate(this.hands, hands);
@@ -343,6 +343,7 @@ export default class SocketState {
     const matchingPendingAction = this.pendingMoves.find(
       (pendingAction) => pendingAction.actionId === action.actionId
     );
+    const hadPendingPounce = this.serverBoard.pendingPounce != null;
     const result = this.applyRoomActionToBoard(this.serverBoard, action);
     if (result == null) {
       return this.requireRoomSync();
@@ -357,6 +358,13 @@ export default class SocketState {
       action.time - Date.now() - SERVER_TIME_SAFETY_BUFFER_MS;
     this.lastTime = action.time;
     const discardedPendingAction = this.discardPendingRoomAction(action);
+
+    // The server may have accepted a different player's finish first. Even
+    // for our own finish, use its timestamp instead of the optimistic one.
+    if (!hadPendingPounce && this.serverBoard.pendingPounce) {
+      this.rebaseClientBoardFromServer();
+      return "applied";
+    }
 
     if (matchingPendingAction) {
       this.applyRoomActionMetadataToBoard(this.clientsideMutableBoard, action);

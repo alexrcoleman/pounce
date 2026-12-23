@@ -1,20 +1,117 @@
 import assert from "node:assert/strict";
 
+import { SIMULATION_AI_LEVEL } from "./AIDifficulty";
 import { canPlayOnCenterPile, peek } from "./CardUtils";
 import { CENTER_SCAN_FEATURE_NAMES, getCenterScanFeatures, type CenterScanDecision, type CenterScanOption } from "./CenterScanPolicy";
 import deepClone from "./deepClone";
-import type { CardState } from "./GameUtils";
+import { isGameOver, type CardState } from "./GameUtils";
+import { executeMove, isBoardAcceptingMoves, type Move } from "./MoveHandler";
 import {
+  completeRoundAnalysis,
   completeRoundStartCountdown,
   dealRoomHands,
+  getNextRoomSimulationTickTime,
   getReactionDelay,
   getRoomAICenterScans,
   publishAIReactionBoard,
+  recordRoundSnapshot,
+  resetRoom,
   setRoomAIBoardAttention,
+  setRoomAILevel,
+  setRoomPaused,
   startRoomGame,
   tickRoom,
 } from "./RoomLogic";
 import { createRoomState } from "./RoomState";
+
+function createCloseFinishRoom(simulation = false) {
+  const room = createRoomState(2);
+  if (simulation) setRoomAILevel(room, SIMULATION_AI_LEVEL);
+  room.board.isDealt = true;
+  for (const player of room.board.players) {
+    const ace = player.deck.findIndex((card) => card.value === 1);
+    player.pounceDeck = player.deck.splice(ace, 1);
+  }
+  startRoomGame(room, 1000, { countdownMs: 0 });
+  return room;
+}
+
+{
+  const room = createCloseFinishRoom();
+  const { board } = room;
+  board.players.forEach((player, index) => {
+    player.socketId = String(index);
+  });
+  const play = (seat: number, move: Move, now: number) => {
+    assert.ok(executeMove(board, seat, move, undefined, now)?.boardChanged);
+    recordRoundSnapshot(room, "move", now, seat, move);
+  };
+
+  assert.equal(executeMove(board, 1, { type: "c2s", source: "deck", dest: 0 }, undefined, 1500), null);
+  assert.equal(board.pendingPounce, undefined);
+  play(1, { type: "c2s", source: "pounce", dest: 0 }, 2000);
+  assert.deepEqual(board.pendingPounce, { playerIndex: 1, endsAt: 3000 });
+  assert.equal(board.pouncer, undefined);
+  assert.equal(setRoomPaused(room, true, 2200), false);
+  assert.equal(tickRoom(room, 2500).hasUpdate, false);
+  assert.equal(board.isActive, true);
+  play(1, { type: "c2c", source: { type: "solitaire", index: 0 }, dest: 0 }, 2600);
+  play(0, { type: "c2c", source: { type: "pounce" }, dest: 1 }, 2999);
+  assert.deepEqual(board.pendingPounce, { playerIndex: 1, endsAt: 3000 });
+  assert.equal(isBoardAcceptingMoves(board, 2999), true);
+
+  // A delayed room tick must not give moves extra time.
+  assert.equal(isBoardAcceptingMoves(board, 3000), false);
+  assert.equal(executeMove(board, 0, { type: "cycle" }, undefined, 3000), null);
+  assert.equal(executeMove(board, 0, { type: "cycle" }, undefined, 3100), null);
+  const result = tickRoom(room, 3200);
+  assert.equal(result.hasUpdate, true);
+  assert.equal(board.pouncer, 1);
+  assert.equal(board.isActive, false);
+  assert.equal(board.pendingPounce, undefined);
+  assert.equal(tickRoom(room, 3300).hasUpdate, false);
+  assert.deepEqual(board.players.map((player) => player.scores), [[1], [1]]);
+  assert.ok(result.roundAnalysisSnapshots);
+  assert.ok(completeRoundAnalysis(room, result.roundAnalysisSnapshots));
+  assert.equal(room.lastRoundAnalysis?.pouncerIndex, 1);
+  assert.equal(room.lastRoundAnalysis?.roundEndedAt, 3000);
+  assert.equal(room.lastRoundAnalysis?.playerReports[0].score, 1);
+  assert.equal(room.lastRoundAnalysis?.playerReports[0].summary.cardsPlayedToCenter, 1);
+  // In each analysis trial, exactly one bot should win with its starting Ace.
+  const rates = room.lastRoundAnalysis?.playerReports.map(
+    (report) => report.dealSimulation!.pounceOutRate
+  );
+  assert.equal(rates?.reduce((a, b) => a + b), 1);
+}
+
+{
+  const room = createCloseFinishRoom();
+  // Both bots finish in a single tick, with seat 1 due first.
+  room.aiCooldowns = [2000, 1999];
+  room.hands = room.board.players.map((player) => ({
+    item: player.pounceDeck[0],
+    location: { type: "field_slot", position: [0.5, 0.5] },
+  }));
+  const result = tickRoom(room, 2000);
+  assert.deepEqual(result.actions.map((action) => action.playerIndex), [1, 0]);
+  assert.deepEqual(room.board.pendingPounce, { playerIndex: 1, endsAt: 3000 });
+  resetRoom(room);
+  assert.equal(room.board.pendingPounce, undefined);
+  startRoomGame(room, 3000, { countdownMs: 0 });
+  assert.equal(isBoardAcceptingMoves(room.board, 4000), true);
+}
+
+{
+  const room = createCloseFinishRoom(true);
+  const move: Move = { type: "c2c", source: { type: "pounce" }, dest: 0 };
+  assert.ok(executeMove(room.board, 1, move, undefined, 2000));
+  assert.equal(room.board.pendingPounce, undefined);
+  assert.equal(isGameOver(room.board, 2000), true);
+  assert.equal(getNextRoomSimulationTickTime(room, 2000), 2000);
+  tickRoom(room, 2000);
+  assert.deepEqual(room.board.players[1].scores, [1]);
+  assert.equal(room.board.isActive, true);
+}
 
 {
   const room = createRoomState(2);
