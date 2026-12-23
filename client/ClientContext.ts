@@ -1,15 +1,18 @@
 import React, { type ReactNode } from "react";
 import { reaction } from "mobx";
 
+import type { DragGhosts } from "./DragGhost";
 import type ClientSettingsStore from "./ClientSettingsStore";
 import type { GameSocket } from "./GameConnection";
 import type SocketState from "./SocketState";
 
-type ClientContextValue = {
+type ClientOptions = {
   settings: ClientSettingsStore;
   socket: GameSocket | null;
   state: SocketState;
 };
+
+type ClientContextValue = ClientOptions & { dragGhosts: DragGhosts };
 
 export const ClientContext =
   React.createContext<ClientContextValue | undefined>(undefined);
@@ -19,9 +22,9 @@ export function ClientProvider({
   settings,
   socket,
   state,
-}: ClientContextValue & { children: ReactNode }) {
+}: ClientOptions & { children: ReactNode }) {
   const value = React.useMemo(
-    () => ({ settings, socket, state }),
+    () => ({ settings, socket, state, dragGhosts: new Map() }),
     [settings, socket, state]
   );
 

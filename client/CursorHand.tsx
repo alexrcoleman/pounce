@@ -1,4 +1,5 @@
-import CardFace from "./CardFace";
+import { DragGhost } from "./DragGhost";
+import { getCardKey } from "./cardGeometry";
 import { CARD_HEIGHT } from "../shared/CardLocations";
 import { CardState } from "../shared/GameUtils";
 import styles from "./CursorHand.module.css";
@@ -85,17 +86,16 @@ export default observer(function CursorHand({
           }
         >
           {visibleCards.map((visibleCard, index) => (
-            <div
+            <DragGhost
+              card={visibleCard}
               className={styles.card}
-              key={getCursorCardKey(visibleCard)}
+              key={getCardKey(visibleCard)}
               style={
                 {
                   "--cursor-card-top": `${index * STACK_CARD_GAP}px`,
                 } as CSSProperties
               }
-            >
-              <CardFace value={visibleCard.value} suit={visibleCard.suit} />
-            </div>
+            />
           ))}
         </div>
       )}
@@ -104,9 +104,5 @@ export default observer(function CursorHand({
 });
 
 function getCursorCardsKey(cards: CardState[]) {
-  return cards.length > 0 ? cards.map(getCursorCardKey).join("|") : null;
-}
-
-function getCursorCardKey(card: CardState | null | undefined) {
-  return card ? `${card.player}:${card.value}_${card.suit}` : null;
+  return cards.length > 0 ? cards.map(getCardKey).join("|") : null;
 }

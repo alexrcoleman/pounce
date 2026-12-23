@@ -1,7 +1,7 @@
 import { observer } from "mobx-react-lite";
 import AIScanRays from "./AIScanRays";
 import CursorHand from "./CursorHand";
-import { getCardKey, stableObject } from "./CardsLayer";
+import { stableObject } from "./CardsLayer";
 import {
   CardState,
   CursorLocation,
@@ -22,6 +22,7 @@ import {
 import {
   type CardLocation,
   type CardScreenGeometry,
+  getCardKey,
   getCardRotationDegrees,
   getCardScreenGeometry,
   getPosition,

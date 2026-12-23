@@ -2,6 +2,7 @@ import type { CardState } from "../shared/GameUtils";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import CardFace from "./CardFace";
+import { useDragHandoff } from "./DragGhost";
 import React from "react";
 import { CardDnDItem, SourceType } from "./CardDnDItem";
 import joinClasses from "./joinClasses";
@@ -252,6 +253,14 @@ const CardContentMemo = observer(function CardContent({
           },
     [isDraggable, sourceKey, item]
   );
+  const cardRef = useDragHandoff(
+    card,
+    positionX,
+    positionY,
+    geometry,
+    isAnimatingRoundEnd || roundEndPresentation != null
+  );
+  drag(cardRef);
   const visualOpacity =
     roundEndPresentation?.opacity ??
     (isDragging || isRemoteCursorDragged ? 0.25 : 1);
@@ -330,7 +339,7 @@ const CardContentMemo = observer(function CardContent({
       }}
       title={`${zIndex + 1} card(s)`}
       onClick={canClick ? handleClick : undefined}
-      ref={drag}
+      ref={cardRef}
     >
       <div
         className={joinClasses(
