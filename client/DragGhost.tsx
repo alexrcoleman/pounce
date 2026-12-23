@@ -1,12 +1,10 @@
 import { useRef, type CSSProperties } from "react";
 import { observer } from "mobx-react-lite";
 import { CARD_HEIGHT, CARD_WIDTH } from "../shared/CardLocations";
-import { canPlayOnCenterPile } from "../shared/CardUtils";
 import type { CardState } from "../shared/GameUtils";
 import CardFace from "./CardFace";
 import {
   getCardKey,
-  getFieldCardRotationDegrees,
   getLandingDurationMs,
   getRemainingDragFraction,
   nearestRotation,
@@ -33,37 +31,25 @@ export function takeDragGhost(dragGhosts: DragGhosts, key: string) {
 export const DragGhost = observer(function DragGhost({
   card,
   pile,
-  previewPile,
+  previewPile = null,
   className,
   style,
 }: {
   card: CardState;
   pile?: CardState[];
-  previewPile: number | null;
+  previewPile?: number | null;
   className: string;
   style: CSSProperties;
 }) {
-  const { dragGhosts, state } = useClientContext();
-  const board = state.board;
-  // Only anticipate a legal, existing pile. New aces get their angle on drop.
-  const targetAngle =
-    board &&
-    previewPile != null &&
-    board.piles[previewPile]?.length &&
-    canPlayOnCenterPile(board.piles[previewPile], card)
-      ? getFieldCardRotationDegrees(board, card, previewPile)
-      : 0;
+  const { dragGhosts } = useClientContext();
   const ref = useRef<HTMLDivElement>(null);
   const key = getCardKey(card);
+  // An opponent's target determines whether to bounce back on release.
+  // Moving between targets must not turn or replace the held card.
   const target = useRef(previewPile);
-
   useIsomorphicLayoutEffect(() => {
     target.current = previewPile;
-    const node = ref.current!;
-    if (targetAngle === 0 && !node.style.rotate) return;
-    const current = parseFloat(getComputedStyle(node).rotate) || 0;
-    node.style.rotate = `${nearestRotation(targetAngle, current)}deg`;
-  }, [targetAngle, previewPile]);
+  }, [previewPile]);
 
   useIsomorphicLayoutEffect(() => {
     const node = ref.current!;
@@ -82,12 +68,13 @@ export const DragGhost = observer(function DragGhost({
       ) {
         return null;
       }
-      // Rotation expands the bounding box. The stack itself stays unrotated.
-      const stack = node.parentElement!;
-      const opacity = Number(getComputedStyle(stack).opacity);
-      const angle = parseFloat(getComputedStyle(node).rotate) || 0;
-      const scale = stack.getBoundingClientRect().width / CARD_WIDTH;
-      position = { rect, opacity, angle, scale, previewPile: target.current };
+      position = {
+        rect,
+        opacity: Number(getComputedStyle(node.parentElement!).opacity),
+        angle: 0,
+        scale: rect.width / CARD_WIDTH,
+        previewPile: target.current,
+      };
       return position;
     };
     const take = () => {
@@ -151,8 +138,8 @@ export function useDragHandoff(
         ? takeDragGhost(dragGhosts, key)
         : null;
 
-    // A preview can cross 90° while changing piles. Keep its orientation
-    // through landing so the center suit symbol doesn't flip at release.
+    // Turn from the upright preview on drop. Later pile moves take the
+    // shortest turn from the card's previous orientation.
     const angle =
       onField && !isRoundEnd
         ? nearestRotation(rotationDegrees, ghost?.angle ?? from.angle)

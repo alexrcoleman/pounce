@@ -299,7 +299,6 @@ export default observer(function Board({
   // TODO: Make this tracked separately
   const onUpdateDragHover = onUpdateHand;
 
-  const [previewPile, setPreviewPile] = useState<number | null>(null);
   const [grabbedItem, setGrabbedItem] = useState<CardState | null>(null);
   useEffect(() => {
     if (!canInteractWithCards && grabbedItem != null) {
@@ -327,11 +326,7 @@ export default observer(function Board({
         boardRootRef={boardRootRef}
         onUpdateGrabbedItem={handleUpdateGrabbedItem}
       />
-      <MobileDragPreviewLayer
-        enabled
-        easyReadCards={settings.easyReadCards}
-        previewPile={previewPile}
-      />
+      <MobileDragPreviewLayer enabled easyReadCards={settings.easyReadCards} />
       <div
         className={styles.root}
         data-card-readability={settings.easyReadCards ? "easy" : "standard"}
@@ -366,7 +361,6 @@ export default observer(function Board({
                   <FieldStackDragTargets
                     state={state}
                     grabbedItem={grabbedItem}
-                    onPreviewPileChange={setPreviewPile}
                     onUpdateDragHover={onUpdateDragHover}
                     executeMove={executeMove}
                   />
