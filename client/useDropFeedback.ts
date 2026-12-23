@@ -4,7 +4,8 @@ import { useClientContext } from "./ClientContext";
 import { takeDragGhost } from "./DragGhost";
 import {
   getCardKey,
-  nearestRotation,
+  getCardReturnMotion,
+  isFieldCardConfirmed,
   type CardLocation,
   type CardScreenGeometry,
 } from "./cardGeometry";
@@ -28,11 +29,8 @@ export default function useDropFeedback(
   const key = getCardKey(card);
   const active = enabled && settings.useAnimations;
   const onField = location.type === "field_stack";
-  const placed =
-    active && onField
-      ? state.serverBoard?.piles[location.stackIndex]?.[location.cardIndex]
-      : undefined;
-  const confirmed = !!placed && getCardKey(placed) === key;
+  const confirmed =
+    active && onField && isFieldCardConfirmed(state.serverBoard, location, key);
   const { centerX, centerY, screenScale, rotationDegrees } = geometry;
 
   useIsomorphicLayoutEffect(() => {
@@ -77,16 +75,13 @@ export default function useDropFeedback(
     const parent = node.offsetParent.getBoundingClientRect();
     const dx = origin.rect.left + origin.rect.width / 2 - parent.left - centerX;
     const dy = origin.rect.top + origin.rect.height / 2 - parent.top - centerY;
-    const distance = Math.hypot(dx, dy);
-    if (distance < 8) return;
+    const motion = getCardReturnMotion(dx, dy, origin.angle, {
+      rotationDegrees,
+      screenScale,
+    });
+    if (!motion) return;
+    const { x, y, turn, duration } = motion;
 
-    // Move the face inside its home slot. The slot remains available for
-    // another drag even before the card has finished returning.
-    const radians = rotationDegrees * Math.PI / 180;
-    const x = (dx * Math.cos(radians) + dy * Math.sin(radians)) / screenScale;
-    const y = (dy * Math.cos(radians) - dx * Math.sin(radians)) / screenScale;
-    const turn = nearestRotation(origin.angle, rotationDegrees) - rotationDegrees;
-    const duration = Math.min(340, 190 + distance * 0.32);
     // A rollback can also start the deck's flip and slide transitions.
     for (const effect of node.getAnimations({ subtree: true })) {
       if ("transitionProperty" in effect) effect.cancel();
@@ -150,7 +145,10 @@ export default function useDropFeedback(
   return bodyRef;
 }
 
-function rollbackOrigin(node: HTMLElement, pending: ReturnType<typeof readPosition>) {
+function rollbackOrigin(
+  node: HTMLElement,
+  pending: ReturnType<typeof readPosition>
+) {
   // If rejection and placement share a frame, the browser can cancel the
   // original transition and already report the slot's position.
   const returning = node.getAnimations().some(
