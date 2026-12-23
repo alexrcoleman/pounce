@@ -229,7 +229,6 @@ export default observer(function HandsLayer() {
             previewPile={
               target?.type === "field_stack" ? target.stackIndex : null
             }
-            playerName={board.players[index].name}
             cards={cards}
             source={source?.geometry}
             x={cursorGeometry.centerX}

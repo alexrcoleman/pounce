@@ -52,6 +52,26 @@ export function isFieldCardConfirmed(
   return placed != null && getCardKey(placed) === key;
 }
 
+// A hand release is separate from the board action. Check the exact slot
+// in the targeted pile, even if the next rank has already covered it.
+export function getOpponentDropResult(
+  state: Pick<SocketState, "board" | "serverBoard">,
+  card: CardState,
+  pile: number | null
+): "lost" | "pending" | "none" {
+  if (pile == null) return "none";
+  const taken = (board: BoardState | null) => {
+    const placed = board?.piles[pile]?.[card.value - 1];
+    return (
+      placed?.value === card.value &&
+      placed.suit === card.suit &&
+      placed.player !== card.player
+    );
+  };
+  if (taken(state.serverBoard)) return "lost";
+  return taken(state.board) ? "pending" : "none";
+}
+
 // Measure in screen pixels, since player cards, cursor previews and center
 // piles can all have different scales. Ignore rounding and small pile offsets.
 export function getRemainingDragFraction(
