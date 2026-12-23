@@ -13,12 +13,14 @@ import { getFieldCardRotationDegrees } from "./cardGeometry";
 export default observer(function FieldStackDragTargets({
   state,
   grabbedItem,
+  onPreviewPileChange,
   executeMove,
   onUpdateDragHover,
 }: {
   executeMove: (move: Move) => void;
   state: SocketState;
   grabbedItem: CardState | null;
+  onPreviewPileChange: (index: number | null) => void;
   onUpdateDragHover: (location: CursorLocation) => void;
 }) {
   const executeMoveCardToCenter = useCallback(
@@ -115,6 +117,8 @@ export default observer(function FieldStackDragTargets({
         return (
           <FieldStackDragTarget
             key={index}
+            stackIndex={index}
+            onPreviewPileChange={onPreviewPileChange}
             card={topCard}
             stackHeight={pile.length}
             onUpdateDragTarget={onUpdateDragHover}

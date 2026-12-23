@@ -219,8 +219,14 @@ export default observer(function HandsLayer() {
         if (!cursorGeometry) {
           return null;
         }
+        const target = isCardCursorLocation(hand.location)
+          ? cardLocs.get(getCardKey(hand.location))?.location
+          : null;
         return (
           <CursorHand
+            previewPile={
+              target?.type === "field_stack" ? target.stackIndex : null
+            }
             cards={getCursorItemCards(hand)}
             x={cursorGeometry.centerX}
             y={cursorGeometry.centerY}

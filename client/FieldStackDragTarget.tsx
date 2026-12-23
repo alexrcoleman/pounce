@@ -2,6 +2,7 @@ import { CardDnDItem, isMultiCardSolitaireDrag } from "./CardDnDItem";
 import { CardState, CursorLocation } from "../shared/GameUtils";
 import { useDrop } from "react-dnd";
 import { useRef } from "react";
+import useIsomorphicLayoutEffect from "./useIsomorphicLayoutEffect";
 import { observer } from "mobx-react-lite";
 import {
   CARD_HEIGHT,
@@ -14,6 +15,8 @@ import styles from "./Board.module.css";
 type Props = {
   card: CardState | null;
   stackHeight: number;
+  stackIndex: number;
+  onPreviewPileChange: (index: number | null) => void;
   onDrop: (source: CardDnDItem) => void;
   left: number;
   top: number;
@@ -28,6 +31,8 @@ export default observer(function FieldStackDragTarget({
   card,
   onDrop,
   stackHeight,
+  stackIndex,
+  onPreviewPileChange,
   left,
   top,
   scale = 1,
@@ -58,6 +63,12 @@ export default observer(function FieldStackDragTarget({
     }),
     [onDrop, card]
   );
+  useIsomorphicLayoutEffect(() => {
+    if (!isOver || !canDrop) return;
+    onPreviewPileChange(stackIndex);
+    return () => onPreviewPileChange(null);
+  }, [canDrop, isOver, onPreviewPileChange, stackIndex]);
+
   if (stackHeight === 0 || !isDragging) {
     return null;
   }

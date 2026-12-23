@@ -21,6 +21,8 @@
 }
 
 .card {
+  rotate: 0deg;
+  transition: rotate 280ms cubic-bezier(0.25, 0.35, 0.4, 1);
   position: absolute;
   top: var(--card-top);
   left: 0;

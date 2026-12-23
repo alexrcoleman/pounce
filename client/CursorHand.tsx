@@ -12,6 +12,7 @@ type Props = {
   y: number;
   color: string;
   cards: CardState[];
+  previewPile: number | null;
   scale?: number;
 };
 
@@ -24,6 +25,7 @@ export default observer(function CursorHand({
   y,
   color,
   cards,
+  previewPile,
   scale = 1,
 }: Props) {
   const [visibleCards, setVisibleCards] = useState(cards);
@@ -88,6 +90,7 @@ export default observer(function CursorHand({
           {visibleCards.map((visibleCard, index) => (
             <DragGhost
               card={visibleCard}
+              previewPile={visibleCards.length === 1 ? previewPile : null}
               className={styles.card}
               key={getCardKey(visibleCard)}
               style={
