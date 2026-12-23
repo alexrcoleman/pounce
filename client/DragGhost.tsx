@@ -1,32 +1,60 @@
 import { useRef, type CSSProperties } from "react";
+import { observer } from "mobx-react-lite";
 import { CARD_HEIGHT, CARD_WIDTH } from "../shared/CardLocations";
+import { canPlayOnCenterPile } from "../shared/CardUtils";
 import type { CardState } from "../shared/GameUtils";
 import CardFace from "./CardFace";
 import {
   getCardKey,
+  getFieldCardRotationDegrees,
+  getLandingDurationMs,
   getRemainingDragFraction,
+  nearestRotation,
   type CardScreenGeometry,
 } from "./cardGeometry";
 import { useClientContext } from "./ClientContext";
 import useIsomorphicLayoutEffect from "./useIsomorphicLayoutEffect";
 
-type GhostPosition = { rect: DOMRect; opacity: number };
+type GhostPosition = {
+  rect: DOMRect;
+  opacity: number;
+  angle: number;
+  scale: number;
+};
 export type DragGhosts = Map<string, () => GhostPosition | null>;
 
-export function DragGhost({
+export const DragGhost = observer(function DragGhost({
   card,
   pile,
+  previewPile,
   className,
   style,
 }: {
   card: CardState;
   pile?: CardState[];
+  previewPile: number | null;
   className: string;
   style: CSSProperties;
 }) {
-  const { dragGhosts } = useClientContext();
+  const { dragGhosts, state } = useClientContext();
+  const board = state.board;
+  // Only anticipate a legal, existing pile. New aces get their angle on drop.
+  const targetAngle =
+    board &&
+    previewPile != null &&
+    board.piles[previewPile]?.length &&
+    canPlayOnCenterPile(board.piles[previewPile], card)
+      ? getFieldCardRotationDegrees(board, card, previewPile)
+      : 0;
   const ref = useRef<HTMLDivElement>(null);
   const key = getCardKey(card);
+
+  useIsomorphicLayoutEffect(() => {
+    const node = ref.current!;
+    if (targetAngle === 0 && !node.style.rotate) return;
+    const current = parseFloat(getComputedStyle(node).rotate) || 0;
+    node.style.rotate = `${nearestRotation(targetAngle, current)}deg`;
+  }, [targetAngle]);
 
   useIsomorphicLayoutEffect(() => {
     const node = ref.current!;
@@ -45,8 +73,12 @@ export function DragGhost({
       ) {
         return null;
       }
-      const opacity = Number(getComputedStyle(node.parentElement!).opacity);
-      position = { rect, opacity };
+      // Rotation expands the bounding box. The stack itself stays unrotated.
+      const stack = node.parentElement!;
+      const opacity = Number(getComputedStyle(stack).opacity);
+      const angle = parseFloat(getComputedStyle(node).rotate) || 0;
+      const scale = stack.getBoundingClientRect().width / CARD_WIDTH;
+      position = { rect, opacity, angle, scale };
       return position;
     };
     const take = () => {
@@ -75,7 +107,7 @@ export function DragGhost({
       <CardFace suit={card.suit} value={card.value} />
     </div>
   );
-}
+});
 
 export function useDragHandoff(
   card: CardState,
@@ -87,7 +119,8 @@ export function useDragHandoff(
   const { dragGhosts } = useClientContext();
   const ref = useRef<HTMLDivElement>(null);
   const key = getCardKey(card);
-  const { centerX, centerY, rotationDegrees } = geometry;
+  const { centerX, centerY, rotationDegrees, screenScale } = geometry;
+  const onField = geometry.area.type === "field";
   const previous = useRef({ boardX, boardY, centerX, centerY });
 
   useIsomorphicLayoutEffect(() => {
@@ -107,11 +140,9 @@ export function useDragHandoff(
     const { rect, opacity } = ghost;
     const x = rect.left - parent.left;
     const y = rect.top - parent.top;
-    const fraction = getRemainingDragFraction(
-      from,
-      { centerX: x + rect.width / 2, centerY: y + rect.height / 2 },
-      { centerX, centerY }
-    );
+    const origin = { centerX: x + rect.width / 2, centerY: y + rect.height / 2 };
+    const destination = { centerX, centerY };
+    const fraction = getRemainingDragFraction(from, origin, destination);
 
     // Update the CSS transitions so later moves can still interrupt them.
     // With animations disabled there are no transitions to change.
@@ -128,19 +159,41 @@ export function useDragHandoff(
         effect.setKeyframes([{ opacity }, { opacity: 1 }]);
       }
       if (animation.transitionProperty !== "transform") continue;
-      if (fraction === 0) {
+      const startScale = ghost.scale;
+      const startAngle = nearestRotation(ghost.angle, rotationDegrees);
+      const turn = rotationDegrees - startAngle;
+      const travelMs = Number(effect.getTiming().duration) * fraction;
+      const duration = onField
+        ? getLandingDurationMs(travelMs, turn, screenScale - startScale)
+        : travelMs;
+      if (!duration) {
         animation.cancel();
         continue;
       }
 
-      const start = ghostTransform(x, y, rect.width, rotationDegrees);
-      const end = effect.getKeyframes()[1].transform;
-      effect.setKeyframes([{ transform: start }, { transform: end }]);
+      const start = fraction > 0 ? origin : destination;
+      const frames: Keyframe[] = [
+        { transform: cardTransform(start, startScale, startAngle) },
+      ];
+      // A short slide can finish while the card keeps turning about its center.
+      if (travelMs > 0 && travelMs < duration) {
+        const offset = travelMs / duration;
+        frames.push({
+          offset,
+          transform: cardTransform(
+            destination,
+            startScale + (screenScale - startScale) * offset,
+            startAngle + turn * offset
+          ),
+          easing: "ease-out",
+        });
+      }
+      frames.push({ transform: effect.getKeyframes()[1].transform });
+      effect.setKeyframes(frames);
       if (fraction < 1) {
-        // Continue the cursor's linear motion at its original speed.
         effect.updateTiming({
-          duration: Number(effect.getTiming().duration) * fraction,
-          easing: "linear",
+          duration,
+          easing: fraction === 0 ? "cubic-bezier(0.22, 0.45, 0.35, 1)" : "linear",
         });
       }
     }
@@ -153,19 +206,25 @@ export function useDragHandoff(
     isRoundEnd,
     key,
     rotationDegrees,
+    screenScale,
+    onField,
   ]);
 
   return ref;
 }
 
-function ghostTransform(x: number, y: number, width: number, rotation: number) {
+function cardTransform(
+  { centerX, centerY }: Pick<CardScreenGeometry, "centerX" | "centerY">,
+  scale: number,
+  rotation: number
+) {
   // Match the transform list in Card.module.css so rotation stays centered.
-  // Start upright at the nearest full turn to avoid spinning on short drops.
-  const turn = Math.round(rotation / 360);
   const cx = CARD_WIDTH / 2;
   const cy = CARD_HEIGHT / 2;
+  const x = centerX - cx * scale;
+  const y = centerY - cy * scale;
   return (
-    `translate(${x}px, ${y}px) scale(${width / CARD_WIDTH}) ` +
-    `translate(${cx}px, ${cy}px) rotate(${turn}turn) translate(${-cx}px, ${-cy}px)`
+    `translate(${x}px, ${y}px) scale(${scale}) ` +
+    `translate(${cx}px, ${cy}px) rotate(${rotation}deg) translate(${-cx}px, ${-cy}px)`
   );
 }

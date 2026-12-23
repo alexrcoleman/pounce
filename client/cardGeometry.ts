@@ -59,6 +59,24 @@ export function getRemainingDragFraction(
   return remaining >= full - 1 ? 1 : remaining / full;
 }
 
+// Use an equivalent starting angle close to the destination, even across 0°.
+export function nearestRotation(degrees: number, near: number): number {
+  return degrees + 360 * Math.round((near - degrees) / 360);
+}
+
+// Give the card 120 ms to settle plus 1 ms per degree of turn. Longer
+// throws already have enough time to finish turning during travel.
+export function getLandingDurationMs(
+  travelMs: number,
+  turnDegrees: number,
+  scaleChange: number
+): number {
+  if (Math.abs(turnDegrees) <= 1 && Math.abs(scaleChange) < 0.01) {
+    return travelMs;
+  }
+  return Math.max(travelMs, Math.round(120 + Math.abs(turnDegrees)));
+}
+
 const FIELD_CARD_JITTER_DEGREES = 8;
 
 export function getPosition(

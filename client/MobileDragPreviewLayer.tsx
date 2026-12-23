@@ -14,12 +14,14 @@ import styles from "./MobileDragPreviewLayer.module.css";
 type Props = {
   easyReadCards: boolean;
   enabled: boolean;
+  previewPile: number | null;
 };
 const STACK_CARD_GAP = 18;
 
 export default function MobileDragPreviewLayer({
   easyReadCards,
   enabled,
+  previewPile,
 }: Props) {
   const { state } = useClientContext();
   const manager = useDragDropManager();
@@ -105,6 +107,9 @@ export default function MobileDragPreviewLayer({
         {cards.map((card, index) => (
           <DragGhost
             card={card}
+            previewPile={
+              itemType === "card" && cards.length === 1 ? previewPile : null
+            }
             pile={
               itemType === "field_stack"
                 ? state.board?.piles[item.index]
