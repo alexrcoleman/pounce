@@ -1,3 +1,4 @@
+import { when } from "mobx";
 import { useRef, type RefObject } from "react";
 import type { CardState } from "../shared/GameUtils";
 import { useClientContext } from "./ClientContext";
@@ -5,27 +6,28 @@ import { takeDragGhost } from "./DragGhost";
 import {
   getCardKey,
   getCardReturnMotion,
+  getOpponentDropResult,
   isFieldCardConfirmed,
   type CardLocation,
   type CardScreenGeometry,
 } from "./cardGeometry";
 import useIsomorphicLayoutEffect from "./useIsomorphicLayoutEffect";
 
-/** Only give feedback for the current player's actual drag. A card on the
- * optimistic board may still lose a race for its pile. */
+type DragOwner = "local" | "opponent" | null;
+
 export default function useDropFeedback(
   cardRef: RefObject<HTMLDivElement>,
   card: CardState,
   location: CardLocation,
   geometry: CardScreenGeometry,
-  isDragging: boolean,
+  dragging: DragOwner,
   enabled: boolean
 ) {
   const { state, settings, dragGhosts } = useClientContext();
   const bodyRef = useRef<HTMLDivElement>(null);
   const phase = useRef<
-    "idle" | "dragging" | { pending: ReturnType<typeof readPosition> }
-  >("idle");
+    DragOwner | { pending: ReturnType<typeof readPosition> }
+  >(null);
   const key = getCardKey(card);
   const active = enabled && settings.useAnimations;
   const onField = location.type === "field_stack";
@@ -37,18 +39,20 @@ export default function useDropFeedback(
     const node = cardRef.current;
     const body = bodyRef.current;
     if (!active || !node?.animate || !body || screenScale <= 0) {
-      phase.current = "idle";
+      phase.current = null;
       return;
     }
-    if (isDragging && !onField) {
-      phase.current = "dragging";
+    if (dragging && !onField) {
+      phase.current = dragging;
       return;
     }
     const previous = phase.current;
-    if (previous === "idle") return;
-    phase.current = "idle";
+    if (!previous) return;
+    phase.current = null;
 
     if (onField) {
+      // Successful opponent plays are handled entirely by useDragHandoff.
+      if (previous === "opponent") return;
       if (!confirmed) {
         phase.current = { pending: readPosition(node) };
         return;
@@ -65,12 +69,20 @@ export default function useDropFeedback(
       return () => pulse.cancel();
     }
 
-    // A legal move to solitaire has already consumed the preview. A local
-    // miss leaves it available. A rollback starts from the live card instead.
+    // Leave an opponent's snapshot available for the normal handoff if
+    // their move arrives just after the cursor release.
+    const opponent = previous === "opponent" ? dragGhosts.get(key)?.() : null;
+    const result = () =>
+      getOpponentDropResult(state, card, opponent?.previewPile ?? null);
+    const outcome = previous === "opponent" ? result() : null;
+    if (outcome === "none") return;
+
+    // A legal solitaire move has already consumed the ghost. A rollback
+    // uses the live card, while a local miss uses the last visible preview.
     const origin =
-      previous === "dragging"
-        ? takeDragGhost(dragGhosts, key)
-        : rollbackOrigin(node, previous.pending);
+      typeof previous === "object"
+        ? rollbackOrigin(node, previous.pending)
+        : opponent ?? takeDragGhost(dragGhosts, key);
     if (!origin || !node.offsetParent) return;
     const parent = node.offsetParent.getBoundingClientRect();
     const dx = origin.rect.left + origin.rect.width / 2 - parent.left - centerX;
@@ -124,9 +136,48 @@ export default function useDropFeedback(
       ],
       { id: "return-card", duration }
     );
+    const animations = [lift, flight];
+    if (opponent) {
+      // Carry the player's outline away from the contested pile.
+      const edge = "color-mix(in srgb, var(--c) 65%, white)";
+      animations.push(
+        body.animate(
+          [
+            { outline: `2px solid ${edge}` },
+            { outline: `2px solid ${edge}`, offset: 0.5 },
+            { outline: "2px solid transparent" },
+          ],
+          { duration }
+        )
+      );
+    }
+
+    const cancel = () => animations.forEach((effect) => effect.cancel());
+    if (!opponent || outcome !== "pending") return cancel;
+
+    // Our optimistic play could still be rejected. Freeze at release and
+    // preserve the handoff position in case this opponent actually won.
+    animations.forEach((effect) => effect.pause());
+    const retained = () => opponent;
+    dragGhosts.set(key, retained);
+    const expire = () => {
+      if (dragGhosts.get(key) === retained) dragGhosts.delete(key);
+    };
+    const dispose = when(
+      () => result() !== "pending",
+      () => {
+        if (result() === "lost") {
+          animations.forEach((effect) => effect.play());
+        } else {
+          cancel();
+        }
+        requestAnimationFrame(expire);
+      }
+    );
     return () => {
-      lift.cancel();
-      flight.cancel();
+      dispose();
+      cancel();
+      requestAnimationFrame(expire);
     };
   }, [
     active,
@@ -135,11 +186,12 @@ export default function useDropFeedback(
     centerY,
     confirmed,
     dragGhosts,
-    isDragging,
+    dragging,
     key,
     onField,
     rotationDegrees,
     screenScale,
+    state,
   ]);
 
   return bodyRef;

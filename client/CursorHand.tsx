@@ -1,5 +1,10 @@
 import { DragGhost } from "./DragGhost";
-import { getCardKey, type CardScreenGeometry } from "./cardGeometry";
+import {
+  getCardKey,
+  getOpponentDropResult,
+  type CardScreenGeometry,
+} from "./cardGeometry";
+import { useClientContext } from "./ClientContext";
 import { CARD_HEIGHT } from "../shared/CardLocations";
 import { CardState } from "../shared/GameUtils";
 import styles from "./CursorHand.module.css";
@@ -11,7 +16,6 @@ type Props = {
   x: number;
   y: number;
   color: string;
-  playerName: string;
   cards: CardState[];
   source?: CardScreenGeometry;
   previewPile: number | null;
@@ -28,12 +32,16 @@ export default observer(function CursorHand({
   x,
   y,
   color,
-  playerName,
   cards,
   source,
   previewPile,
   scale = 1,
 }: Props) {
+  const { state, settings } = useClientContext();
+  const blocked =
+    settings.useAnimations &&
+    cards.length === 1 &&
+    getOpponentDropResult(state, cards[0], previewPile) === "lost";
   const cursor = useRef<HTMLDivElement>(null);
   const heldKey = useRef<string | null>(null);
   const key = cards.length === 1 ? getCardKey(cards[0]) : null;
@@ -69,16 +77,10 @@ export default observer(function CursorHand({
       }}
     >
       <div className={styles.cursor}>➤</div>
-      <span
-        aria-hidden="true"
-        className={styles.name}
-        data-carrying={cards.length === 1 && previewPile != null}
-      >
-        <span>{playerName}</span>
-      </span>
       {cards.length > 0 && (
         <div
           className={styles.cardStack}
+          data-blocked={blocked}
           style={
             {
               "--cursor-stack-height": `${
