@@ -34,8 +34,6 @@
   transition: opacity 95ms ease-out;
 }
 .card {
-  rotate: 0deg;
-  transition: rotate 0.5s linear;
   position: absolute;
   left: 0;
   top: var(--cursor-card-top);

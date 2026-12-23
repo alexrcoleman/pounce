@@ -91,7 +91,7 @@ export function getRemainingDragFraction(
 }
 
 // Opposite ends of a playing card fit the same pile. Choose the nearest
-// half-turn equivalent, including when switching targets mid-drag.
+// half-turn equivalent when a card lands or returns to its source.
 export function nearestRotation(degrees: number, near: number): number {
   return degrees + 180 * Math.round((near - degrees) / 180);
 }
