@@ -27,6 +27,15 @@ type Props = {
 
 const buffer = 20;
 
+function canPlayHere(item: CardDnDItem, top: CardState | null) {
+  return (
+    top != null &&
+    !isMultiCardSolitaireDrag(item) &&
+    item.card.value === top.value + 1 &&
+    item.card.suit === top.suit
+  );
+}
+
 export default observer(function FieldStackDragTarget({
   card,
   onDrop,
@@ -40,20 +49,15 @@ export default observer(function FieldStackDragTarget({
   onUpdateDragTarget,
 }: Props) {
   const lastUpdateRef = useRef(0);
-  const [{ isOver, canDrop, isDragging }, drop] = useDrop(
+  const [{ isOver, dragged }, drop] = useDrop(
     () => ({
       accept: "card",
       drop: (item: CardDnDItem) => onDrop(item),
       collect: (monitor) => ({
         isOver: !!monitor.isOver(),
-        canDrop: !!monitor.canDrop(),
-        isDragging: monitor.getItemType() === "card",
+        dragged: monitor.getItemType() === "card" ? monitor.getItem() : null,
       }),
-      canDrop: (item) =>
-        card != null &&
-        !isMultiCardSolitaireDrag(item) &&
-        item.card.value === card.value + 1 &&
-        item.card.suit === card.suit,
+      canDrop: (item) => canPlayHere(item, card),
       hover: () => {
         if (Date.now() >= lastUpdateRef.current + 1000) {
           lastUpdateRef.current = Date.now();
@@ -63,13 +67,16 @@ export default observer(function FieldStackDragTarget({
     }),
     [onDrop, card]
   );
+  // The top card can change under a stationary pointer before the next
+  // drag monitor update. Clear the highlight as soon as a rival wins.
+  const canDrop = dragged != null && canPlayHere(dragged, card);
   useIsomorphicLayoutEffect(() => {
     if (!isOver || !canDrop) return;
     onPreviewPileChange(stackIndex);
     return () => onPreviewPileChange(null);
   }, [canDrop, isOver, onPreviewPileChange, stackIndex]);
 
-  if (stackHeight === 0 || !isDragging) {
+  if (stackHeight === 0 || !dragged) {
     return null;
   }
   const cardWidth = CARD_WIDTH * CARD_BASE_SCALE * scale;

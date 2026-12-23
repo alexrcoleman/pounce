@@ -11,6 +11,7 @@ type Props = {
   x: number;
   y: number;
   color: string;
+  playerName: string;
   cards: CardState[];
   previewPile: number | null;
   scale?: number;
@@ -24,6 +25,7 @@ export default observer(function CursorHand({
   x,
   y,
   color,
+  playerName,
   cards,
   previewPile,
   scale = 1,
@@ -76,6 +78,13 @@ export default observer(function CursorHand({
       }}
     >
       <div className={styles.cursor}>➤</div>
+      <span
+        aria-hidden="true"
+        className={styles.name}
+        data-carrying={visibleCards.length === 1 && previewPile != null}
+      >
+        <span>{playerName}</span>
+      </span>
       {visibleCards.length > 0 && (
         <div
           className={styles.cardStack}
