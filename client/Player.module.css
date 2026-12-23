@@ -24,7 +24,7 @@
   cursor: help;
   z-index: 40;
 }
-.player[data-full="true"] .name {
+.player[data-centered="true"] .name {
   justify-content: center;
   transform: translateX(-50%);
   max-height: 3em;
@@ -68,8 +68,8 @@
 .label[data-column="0"] {
   color: #ffda8e;
 }
-.label[data-column="1"]::before,
-.label[data-column="1"]::after {
+.label[data-group="true"]::before,
+.label[data-group="true"]::after {
   content: "";
   height: 1px;
   flex: 1;

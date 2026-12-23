@@ -1,7 +1,7 @@
 import type { CardState } from "../shared/GameUtils";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { stackGap } from "./cardLayout";
+import { stackGeometry } from "./cardLayout";
 import CardFace from "./CardFace";
 import { useDragHandoff } from "./DragGhost";
 import useDropFeedback from "./useDropFeedback";
@@ -135,7 +135,11 @@ const CardContentMemo = observer(function CardContent({
     board,
     card,
     location,
-    rotationOffset.current * 0.65
+    location.type === "solitaire" &&
+      pile.length > 1 &&
+      card.player === activePlayerIndex
+      ? 0
+      : rotationOffset.current * 0.65
   );
 
   const geometry = getCardScreenGeometry({
@@ -146,15 +150,14 @@ const CardContentMemo = observer(function CardContent({
     location,
     rotationDegrees: cardRotation,
   });
-  // Keep each covered rank and suit inside the exposed strip, even in
-  // a king-to-ace run. The top card always retains its normal face.
+  // Only scale covered corners in the smaller, non-interactive hands.
   const covered =
     location.type === "solitaire" && location.cardIndex < pile.length - 1;
   const cornerScale =
-    covered && geometry.screenScale
+    covered && !layout.hands[card.player].playBounds && geometry.screenScale
       ? Math.min(
           1,
-          stackGap(layout.hands[card.player], pile.length) /
+          stackGeometry(layout.hands[card.player], pile.length).gap /
             (22 * geometry.screenScale)
         )
       : 1;

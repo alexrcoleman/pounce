@@ -8,7 +8,7 @@ import StackDragTarget, {
 } from "./StackDragTarget";
 import { useClientContext } from "./ClientContext";
 import { useBoardLayout } from "./BoardLayout";
-import { stackGap } from "./cardLayout";
+import { stackGeometry } from "./cardLayout";
 
 export default observer(function ActivePlayerStackTargets({
   onUpdateDragHover,
@@ -28,18 +28,14 @@ export default observer(function ActivePlayerStackTargets({
   const hasEmptyStack = stacks.some((stack) => stack.length === 0);
   const stackTargets = stacks.map((stack, index) => {
     const left = hand.columns[index + 1];
-    const top = hand.workTop;
+    const { top, height: visualHeight } = stackGeometry(hand, stack.length);
     const visualWidth = hand.cardWidth;
-    const visualHeight =
-      hand.cardHeight +
-      Math.max(stack.length - 1, 0) * stackGap(hand, stack.length);
     return {
       index,
       left,
       stack,
       visualHeight,
       centerX: left + visualWidth / 2,
-      centerY: top + visualHeight / 2,
       top,
     };
   });
@@ -110,9 +106,15 @@ export default observer(function ActivePlayerStackTargets({
 
 function getStackDropDistance(
   clientOffset: DropClientOffset,
-  target: { centerX: number; centerY: number }
+  target: { centerX: number; top: number; visualHeight: number }
 ): number {
   const dx = clientOffset.x - target.centerX;
-  const dy = clientOffset.y - target.centerY;
+  // Measure to the whole run. Near its ends a short neighboring pile
+  // may have a closer center even when the pointer is over this column.
+  const dy = Math.max(
+    0,
+    target.top - clientOffset.y,
+    clientOffset.y - target.top - target.visualHeight
+  );
   return dx * dx + dy * dy;
 }

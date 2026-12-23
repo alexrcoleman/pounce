@@ -97,11 +97,15 @@ export function useResponsiveBoardLayout({
   const isReady = viewport.width > 0 && viewport.height > 0;
 
   const playerCount = board.players.length;
+  // MobX updates stacks in place. Observe the four lengths individually.
+  const [first, second, third, fourth] =
+    board.players[activePlayerIndex]?.stacks.map((stack) => stack.length) ?? [];
   const table = useMemo(
     () =>
       createBoardLayout({
         playerCount,
         activePlayerIndex,
+        activeStackLengths: [first, second, third, fourth],
         focusedPlayerIndex,
         viewport,
         isTouchDevice,
@@ -111,6 +115,10 @@ export function useResponsiveBoardLayout({
       }),
     [
       playerCount,
+      first,
+      second,
+      third,
+      fourth,
       activePlayerIndex,
       focusedPlayerIndex,
       viewport,

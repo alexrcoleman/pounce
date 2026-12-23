@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react";
+import { toJS } from "mobx";
 import { useMemo } from "react";
 
 import Board from "./Board";
@@ -8,6 +9,7 @@ import type { RoundEndAnimationMode } from "./RoundEndSequence";
 import SocketState from "./SocketState";
 import type { CardState, Suits, Values } from "../shared/GameUtils";
 import { scoreBoard } from "../shared/GameUtils";
+import { executeMove } from "../shared/MoveHandler";
 import { createRoomState } from "../shared/RoomState";
 import { dealRoomHands, startRoomGame } from "../shared/RoomLogic";
 import type { RoundAnalysis } from "../shared/RoundAnalysis";
@@ -173,7 +175,19 @@ function BoardStoryFrame({
         ) : null}
         <div style={{ height: "100%", isolation: "isolate" }}>
           <Board
-            executeMove={() => undefined}
+            executeMove={(move) => {
+              if (!fullSolitairePile || !state.board) return;
+              const board = toJS(state.board);
+              if (!executeMove(board, state.getActivePlayerIndex(), move)?.boardChanged) return;
+              state.onUpdate({
+                board,
+                revision: state.serverRevision + 1,
+                roundAnalysis: null,
+                settings: state.roomSettings,
+                stuckPlayerIndices: [],
+                time: Date.now(),
+              });
+            }}
             onUpdateHand={() => undefined}
             roundEndAnimationMode={roundEndAnimationMode}
             roomId="storybook"
@@ -218,9 +232,11 @@ function createBoardStoryState(
     tuneStoryRoundReady(room.board, readyRole, activePlayerIndex);
   } else {
     startRoomGame(room, Date.now(), { countdownMs: 0 });
-    tuneActivePlayerHand(room.board.players[0]);
     if (fullSolitairePile) {
       tuneActivePlayerFullPile(room.board.players[0]);
+      fillStoryFoundations(room.board);
+    } else {
+      tuneActivePlayerHand(room.board.players[0]);
     }
   }
   const pileLocs: [number, number, number][] = [
@@ -452,6 +468,30 @@ function getStoryPointDifferential(
   return (score * playerCount - totalScore) / (playerCount - 1);
 }
 
+// Give each opponent four legal foundations without duplicating cards.
+function fillStoryFoundations(board: ReturnType<typeof createRoomState>["board"]) {
+  const suits: Suits[] = ["spades", "hearts", "clubs", "diamonds"];
+  board.players.slice(1).forEach((player, index) => {
+    const cards = createOrderedDeck(index + 1);
+    suits.forEach((suit, i) => {
+      const pile = board.piles[index * 4 + i];
+      const length = 1 + ((index * 3 + i * 5) % 9);
+      for (let value = 1; value <= length; value++) {
+        const at = cards.findIndex(c => c.suit === suit && c.value === value);
+        pile.push(cards.splice(at, 1)[0]);
+      }
+    });
+    const played = 52 - cards.length;
+    player.stacks.forEach((_, i) => {
+      player.stacks[i] = cards.splice((i * 5 + index) % cards.length, 1);
+    });
+    player.pounceDeck = cards.splice(0, 9 - index);
+    player.flippedDeck = cards.splice(0, 3);
+    player.deck = cards;
+    player.currentPoints = played - 2 * player.pounceDeck.length;
+  });
+}
+
 function tuneActivePlayerFullPile(player: {
   deck: CardState[];
   flippedDeck: CardState[];
@@ -487,12 +527,8 @@ function tuneActivePlayerFullPile(player: {
     take(11, "diamonds"),
     take(10, "spades"),
   ];
-  player.stacks[2] = [
-    take(13, "clubs"),
-    take(12, "diamonds"),
-    take(11, "spades"),
-    take(10, "hearts"),
-  ];
+  // Drop any part of the king-to-ace run here to try splitting the pile.
+  player.stacks[2] = [];
   player.stacks[3] = [
     take(13, "diamonds"),
     take(12, "spades"),

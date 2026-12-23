@@ -18,12 +18,18 @@ export type Hand = Rect & {
   workTop: number;
   pounceTop: number;
   spread: number;
+  playBounds?: { top: number; bottom: number };
   full: boolean;
 };
 
-export function handGeometry(rect: Rect, full: boolean, zoom: number): Hand {
-  // Reserve the same footprint for a hand for the whole deal. Only the
-  // exposed strip on cards in an unusually deep pile needs to get smaller.
+export function handGeometry(
+  rect: Rect,
+  full: boolean,
+  zoom: number,
+  playBounds?: Hand["playBounds"]
+): Hand {
+  // Only the local player's work piles can extend beyond the plate. A
+  // magnified opponent still uses the space inside their own hand.
   const { left, top, width, height } = rect;
   const cardWidth = Math.min(
     (width / (full ? 9.1 : 8.55)) * Math.min(zoom, 1),
@@ -57,6 +63,7 @@ export function handGeometry(rect: Rect, full: boolean, zoom: number): Hand {
     cardHeight,
     scale: cardWidth / baseWidth,
     columns,
+    playBounds,
     nameTop,
     workTop,
     pounceTop,
@@ -65,8 +72,30 @@ export function handGeometry(rect: Rect, full: boolean, zoom: number): Hand {
   };
 }
 
-export function stackGap(hand: Hand, length: number) {
-  return Math.min(hand.cardWidth * 0.36, hand.spread / Math.max(1, length - 1));
+export const MIN_GRAB_HEIGHT = 24;
+
+// A covered easy-read rank uses 21 of the 55 design pixels. Leave at least
+// that much room and a 24px grab area, limited only by the card and screen.
+// Grow down to the screen edge, then up, without resizing the other columns.
+export function stackGeometry(hand: Hand, length: number) {
+  const steps = Math.max(0, length - 1);
+  const { cardWidth, cardHeight, playBounds, workTop } = hand;
+  const space = playBounds
+    ? playBounds.bottom - playBounds.top - cardHeight
+    : hand.spread;
+  const preferred = playBounds
+    ? Math.max(MIN_GRAB_HEIGHT, cardWidth * 0.4)
+    : cardWidth * 0.36;
+  const gap = Math.min(
+    cardHeight,
+    preferred,
+    Math.max(0, space) / Math.max(1, steps)
+  );
+  const height = cardHeight + steps * gap;
+  const top = playBounds
+    ? Math.min(workTop, playBounds.bottom - height)
+    : workTop;
+  return { top, height, gap };
 }
 
 export type Field = Rect & {
@@ -77,6 +106,7 @@ export type Field = Rect & {
   insetY: number;
   rangeX: number;
   rangeY: number;
+  exclusions: { left: number; right: number; top: number }[];
 };
 
 // Includes rotated corners and the offset of a full 13-card foundation.
@@ -84,7 +114,11 @@ const pileWidth = 1.2;
 const pileHeight = 1.6;
 const maxPiles = 6 * 4;
 
-export function fieldGeometry(rect: Rect, zoom: number): Field {
+export function fieldGeometry(
+  rect: Rect,
+  zoom: number,
+  raised: Rect[] = []
+): Field {
   // Pile centers can use the extra width. Card faces always use one scale.
   // Leave room for the label, a 7 degree rotation and a complete suit.
   const { width, height } = rect;
@@ -103,29 +137,54 @@ export function fieldGeometry(rect: Rect, zoom: number): Field {
       )
     )
   );
-  const cardWidth = Math.min(
+  const initialWidth = Math.min(
     capacity,
     Math.min(height / 7.45, width / 9.4) * zoom
   );
-  const cardHeight = cardWidth * ratio;
-  const scale = cardWidth / baseWidth;
-  const insetX = margin + ((pileWidth - 1) * cardWidth) / 2;
-  const insetY =
-    margin +
-    label +
-    ((pileHeight - ratio) * cardWidth - 12 * FIELD_STACK_CARD_GAP * scale) / 2;
-  const rangeX = Math.max(0, usableWidth - pileWidth * cardWidth);
-  const rangeY = Math.max(0, usableHeight - pileHeight * cardWidth);
-  return {
-    ...rect,
-    cardWidth,
-    cardHeight,
-    scale,
-    insetX,
-    insetY,
-    rangeX,
-    rangeY,
-  };
+  // A long run can occupy a narrow strip at the foot of the felt. Protect
+  // that strip locally, without moving unrelated piles or changing the
+  // shared coordinates. Leave clearance for the rotation of a full suit.
+  function project(cardWidth: number): Field {
+    const cardHeight = cardWidth * ratio;
+    const scale = cardWidth / baseWidth;
+    const insetX = margin + ((pileWidth - 1) * cardWidth) / 2;
+    const insetY =
+      margin +
+      label +
+      ((pileHeight - ratio) * cardWidth - 12 * FIELD_STACK_CARD_GAP * scale) /
+        2;
+    const rangeX = Math.max(0, usableWidth - pileWidth * cardWidth);
+    const rangeY = Math.max(0, usableHeight - pileHeight * cardWidth);
+    const exclusions = raised.map((run) => ({
+      left: run.left - cardWidth * 1.1 - 5,
+      right: run.left + run.width + cardWidth * 0.1 + 5,
+      top: run.top - cardWidth * 1.55 - 5,
+    }));
+    return {
+      ...rect,
+      cardWidth,
+      cardHeight,
+      scale,
+      insetX,
+      insetY,
+      rangeX,
+      rangeY,
+      exclusions,
+    };
+  }
+  let field = project(initialWidth);
+  // On small screens several raised stacks can remove entire grid slots.
+  // Maintain capacity for all 24 piles in the remaining playable area.
+  if (raised.length && initialWidth > 0) {
+    // A collapsing viewport may have no usable space during a resize.
+    while (
+      field.cardWidth > initialWidth / 2 &&
+      gridSlots(field).length < maxPiles
+    ) {
+      field = project(field.cardWidth * 0.95);
+    }
+  }
+  return field;
 }
 
 const unit = (x: number) => Math.max(0, Math.min(1, x));
@@ -162,6 +221,7 @@ export function placePiles(
     if (!occupied[i]) continue;
     const [x, y] = points[i];
     const free = ([a, b]: Point) =>
+      onFelt(field, a, b) &&
       placed.every(
         ([px, py]) => Math.abs(px - a) >= width || Math.abs(py - b) >= height
       );
@@ -172,6 +232,10 @@ export function placePiles(
       const [right, bottom] = fieldPoint(field, [1, 1]);
       const xs = [x, left, right];
       const ys = [y, top, bottom];
+      for (const edge of field.exclusions) {
+        xs.push(edge.left, edge.right);
+        ys.push(edge.top);
+      }
       for (const [px, py] of placed) {
         xs.push(px - width - 0.1, px + width + 0.1);
         ys.push(py - height - 0.1, py + height + 0.1);
@@ -196,26 +260,36 @@ export function placePiles(
   return points;
 }
 
+function onFelt(field: Field, x: number, y: number) {
+  return field.exclusions.every(
+    (edge) => y <= edge.top || x <= edge.left || x >= edge.right
+  );
+}
+
+function gridSlots(field: Field) {
+  const width = field.cardWidth * pileWidth;
+  const height = field.cardWidth * pileHeight;
+  const cols = 1 + Math.floor(field.rangeX / width + 1e-7);
+  const rows = 1 + Math.floor(field.rangeY / height + 1e-7);
+  return Array.from({ length: rows * cols }, (_, n) =>
+    fieldPoint(field, [
+      cols === 1 ? 0.5 : (n % cols) / (cols - 1),
+      rows === 1 ? 0.5 : Math.floor(n / cols) / (rows - 1),
+    ])
+  ).filter(([x, y]) => onFelt(field, x, y));
+}
+
 function placeOnGrid(
   field: Field,
   locations: readonly (readonly number[])[],
   occupied: readonly boolean[]
 ) {
-  const width = field.cardWidth * pileWidth;
-  const height = field.cardWidth * pileHeight;
   // Widely scattered earlier piles can fragment the remaining space.
   // In that case assign the nearest available slot on the fitting grid.
-  const cols = 1 + Math.floor(field.rangeX / width + 1e-7);
-  const rows = 1 + Math.floor(field.rangeY / height + 1e-7);
-  const slots = Array.from({ length: rows * cols }, (_, n) =>
-    fieldPoint(field, [
-      cols === 1 ? 0.5 : (n % cols) / (cols - 1),
-      rows === 1 ? 0.5 : Math.floor(n / cols) / (rows - 1),
-    ])
-  );
+  const slots = gridSlots(field);
   return locations.map((loc, index) => {
     const point = fieldPoint(field, loc);
-    if (!occupied[index]) return point;
+    if (!occupied[index] || !slots.length) return point;
     const distance = ([a, b]: Point) =>
       (point[0] - a) ** 2 + (point[1] - b) ** 2;
     const closest = slots.reduce(

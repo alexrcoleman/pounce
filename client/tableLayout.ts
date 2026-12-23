@@ -1,4 +1,9 @@
-import { fieldGeometry, handGeometry, type Rect } from "./cardLayout";
+import {
+  fieldGeometry,
+  handGeometry,
+  stackGeometry,
+  type Rect,
+} from "./cardLayout";
 
 export type Viewport = { width: number; height: number };
 export type BoardLayoutMode = "standard" | "compact" | "touchLandscape";
@@ -10,6 +15,7 @@ type LayoutOptions = {
   viewport: Viewport;
   playerCount: number;
   activePlayerIndex: number;
+  activeStackLengths?: readonly number[];
   focusedPlayerIndex: number | null;
   isTouchDevice: boolean;
   isLeftHanded: boolean;
@@ -23,6 +29,7 @@ export function createBoardLayout({
   viewport,
   playerCount,
   activePlayerIndex,
+  activeStackLengths = [],
   focusedPlayerIndex,
   isTouchDevice,
   isLeftHanded,
@@ -100,13 +107,21 @@ export function createBoardLayout({
     const h = Math.max(1, height - header - pad);
     const dock = horizontal ? Math.min(w * 0.5, h * 1.6) : w;
     const x = horizontal && !isLeftHanded ? width - pad - dock : pad;
+    // In landscape the full height of the hand column is available to
+    // drag long runs. Opponent rows stay above the felt throughout play.
+    const opponentsLeft =
+      horizontal && !isLeftHanded ? pad : horizontal ? x + dock + gap : x;
+    const opponentsWidth = horizontal ? w - dock - gap : dock;
     const columns =
       focus !== null || count <= 1 ? 1 : Math.max(2, Math.ceil(count / 2));
     const rows = focus !== null ? 1 : count ? Math.ceil(count / columns) : 0;
-    const slotWidth = Math.max(0, (dock - gap * (columns - 1)) / columns);
+    const slotWidth = Math.max(
+      0,
+      (opponentsWidth - gap * (columns - 1)) / columns
+    );
     // Reserve a fixed height for the active hand, even when focusing an
     // opponent. On tall phones, use the extra height for longer runs.
-    const baseHeight = Math.min(dock * 0.45, h * (horizontal ? 0.53 : 0.3));
+    const baseHeight = horizontal ? h : Math.min(dock * 0.45, h * 0.3);
     const extra = horizontal ? 0 : Math.max(0, (h - w) / 2 - gap - baseHeight);
     const handHeight =
       active < 0 ? 0 : baseHeight + Math.min(extra, dock * 0.1);
@@ -116,7 +131,7 @@ export function createBoardLayout({
         ? handHeight
         : Math.min(
             rowSpace + Math.min(extra, slotWidth * 0.1 * rows),
-            horizontal ? h - handHeight - gap : h * 0.265
+            h * (horizontal ? 0.32 : 0.265)
           );
     const rowHeight = rows
       ? Math.max(0, (opponentsHeight - (rows - 1) * gap) / rows)
@@ -141,7 +156,9 @@ export function createBoardLayout({
         const row = Math.floor(i / columns);
         const inRow = Math.min(count - row * columns, columns);
         slots[index] = {
-          left: x + ((columns - inRow) / 2 + (i % columns)) * (slotWidth + gap),
+          left:
+            opponentsLeft +
+            ((columns - inRow) / 2 + (i % columns)) * (slotWidth + gap),
           top: header + row * (rowHeight + gap),
           width: slotWidth,
           height: rowHeight,
@@ -153,10 +170,10 @@ export function createBoardLayout({
     const size = Math.min(w, available);
     felt = horizontal
       ? {
-          left: isLeftHanded ? x + dock + gap : pad,
-          top: header,
-          width: w - dock - gap,
-          height: h,
+          left: opponentsLeft,
+          top: middleTop,
+          width: opponentsWidth,
+          height: Math.max(1, header + h - middleTop),
         }
       : {
           left: (width - size) / 2,
@@ -169,15 +186,42 @@ export function createBoardLayout({
   const fullSizePlayerIndices = [active, focus].filter(
     (i): i is number => i != null && i >= 0
   );
+  const bounds = {
+    top:
+      mode === "touchLandscape"
+        ? header + 3
+        : felt.top + Math.min(56, felt.height * 0.14),
+    bottom: height - 5,
+  };
   const hands = slots.map((rect, i) =>
-    handGeometry(rect, fullSizePlayerIndices.includes(i), zoom)
+    handGeometry(
+      rect,
+      fullSizePlayerIndices.includes(i),
+      zoom,
+      i === active ? bounds : undefined
+    )
   );
+  const raised: Rect[] = [];
+  const hand = hands[active];
+  if (hand && hand.scale && mode !== "touchLandscape") {
+    activeStackLengths.forEach((length, i) => {
+      const { top, height } = stackGeometry(hand, length);
+      if (top < felt.top + felt.height + 5) {
+        raised.push({
+          left: hand.columns[i + 1],
+          width: hand.cardWidth,
+          top,
+          height,
+        });
+      }
+    });
+  }
   return {
     viewport,
     mode,
     fullSizePlayerIndices,
     focusedPlayerIndex: focus,
-    field: fieldGeometry(felt, zoom),
+    field: fieldGeometry(felt, zoom, raised),
     hands,
     rail,
   };

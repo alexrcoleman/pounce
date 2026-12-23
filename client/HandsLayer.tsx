@@ -9,7 +9,7 @@ import {
 } from "../shared/GameUtils";
 import { useClientContext } from "./ClientContext";
 import { useBoardLayout } from "./BoardLayout";
-import { fieldPoint, stackGap } from "./cardLayout";
+import { fieldPoint, stackGeometry } from "./cardLayout";
 import {
   type CardLocation,
   type CardScreenGeometry,
@@ -121,15 +121,16 @@ export default observer(function HandsLayer() {
       if (target.location.type !== "solitaire") {
         return target.geometry;
       }
+      const hand = layout.hands[location.player];
+      const length =
+        board.players[location.player].stacks[target.location.pileIndex].length;
+      const stack = stackGeometry(hand, length + 1);
       return {
         ...target.geometry,
         centerY:
-          target.geometry.centerY +
-          stackGap(
-            layout.hands[location.player],
-            board.players[location.player].stacks[target.location.pileIndex]
-              .length
-          ),
+          stack.top +
+          (target.location.cardIndex + 1) * stack.gap +
+          hand.cardHeight / 2,
       };
     }
 

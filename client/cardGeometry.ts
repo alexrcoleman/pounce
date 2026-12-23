@@ -11,7 +11,7 @@ import {
 } from "../shared/CardLocations";
 import type SocketState from "./SocketState";
 import type { BoardLayout, BoardLayoutArea } from "./BoardLayout";
-import { CARD_BASE_SCALE, stackGap } from "./cardLayout";
+import { CARD_BASE_SCALE, stackGeometry } from "./cardLayout";
 
 export function getCardKey(card: CardState) {
   return card.player + ":" + card.value + "_" + card.suit;
@@ -215,7 +215,8 @@ export function getCardScreenGeometry({
     layoutScale = hand.scale;
     if (location.type === "solitaire") {
       x = hand.columns[location.pileIndex + 1];
-      y = hand.workTop + location.cardIndex * stackGap(hand, stackLength);
+      const stack = stackGeometry(hand, stackLength);
+      y = stack.top + location.cardIndex * stack.gap;
     } else {
       const pounce = location.type === "pounce";
       x = hand.columns[pounce ? 0 : location.type === "deck" ? 6 : 5];
