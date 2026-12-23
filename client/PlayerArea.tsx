@@ -3,6 +3,7 @@ import { PlayerState } from "../shared/GameUtils";
 import styles from "./Player.module.css";
 import { useClientContext } from "./ClientContext";
 import { useBoardLayout } from "./BoardLayout";
+import { useRoundEndSequence } from "./RoundEndSequence";
 import DesktopOnlyTooltip from "./DesktopOnlyTooltip";
 
 type Props = {
@@ -13,7 +14,8 @@ type Props = {
 export default observer(function PlayerArea({ player, playerIndex }: Props) {
   const { state } = useClientContext();
   const hand = useBoardLayout().hands[playerIndex];
-  if (!hand.scale) return null;
+  const { isAnimating } = useRoundEndSequence();
+  if (!hand.scale || isAnimating) return null;
   const {
     left,
     top,
@@ -72,8 +74,8 @@ export default observer(function PlayerArea({ player, playerIndex }: Props) {
           aria-label={details}
           style={{
             top: hand.nameTop - top,
-            left: full ? 0 : columns[1] - left,
-            width: full ? width : columns[6] + cw - columns[1],
+            left: full ? "50%" : columns[1] - left,
+            maxWidth: full ? width : columns[6] + cw - columns[1],
             height: cw * (full ? 0.66 : 0.8),
           }}
         >

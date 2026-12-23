@@ -10,14 +10,8 @@ import {
 import type { CSSProperties } from "react";
 
 import type { BoardState, CardState, PlayerState } from "../shared/GameUtils";
-import {
-  CARD_HEIGHT,
-  CARD_WIDTH,
-} from "../shared/CardLocations";
-import {
-  type BoardLayout,
-  useBoardLayout,
-} from "./BoardLayout";
+import { CARD_HEIGHT, CARD_WIDTH } from "../shared/CardLocations";
+import { type BoardLayout, useBoardLayout } from "./BoardLayout";
 import type { CardLocation, CardScreenGeometry } from "./cardGeometry";
 import useIsomorphicLayoutEffect from "./useIsomorphicLayoutEffect";
 import styles from "./RoundEndSequence.module.css";
@@ -146,7 +140,6 @@ const SORT_MOVE_MS = scaleMotionMs(760);
 const POUNCE_TALLY_OFFSET_MS = Math.round(POUNCE_MOVE_MS * 0.8);
 const CENTER_TALLY_OFFSET_MS = Math.round(SORT_MOVE_MS * 0.8);
 const CEREMONY_CARD_Z_INDEX = 70000;
-
 
 const defaultContext: RoundEndSequenceContextValue = {
   getCardPresentation: () => null,
@@ -362,6 +355,7 @@ export function useRoundEndCardPresentation(
 
 export function RoundEndSequenceOverlay() {
   const { overlay } = useRoundEndSequence();
+  const { hands } = useBoardLayout();
 
   if (!overlay) {
     return null;
@@ -394,6 +388,13 @@ export function RoundEndSequenceOverlay() {
           style={
             {
               "--player-color": tally.color,
+              "--tally-size": Math.min(
+                38,
+                hands[tally.playerIndex].height * 0.35,
+                hands[tally.playerIndex].width * 0.17
+              ) + "px",
+              "--name-width":
+                Math.min(120, hands[tally.playerIndex].width * 0.54) + "px",
               left: `${tally.x}px`,
               top: `${tally.y}px`,
             } as CSSProperties
@@ -501,10 +502,17 @@ function getPlayerTallyTarget(
   playerIndex: number
 ): ScreenTarget {
   const hand = layout.hands[playerIndex];
-  const labelX = hand.left + hand.width / 2;
-  const x = labelX - (CARD_WIDTH * hand.scale) / 2;
-  const y = hand.top + (hand.height - CARD_HEIGHT * hand.scale) / 2;
-  const labelY = y - 14 * hand.scale;
+  // Keep both the collected cards and the tally inside this hand, even
+  // with two short rows of opponents above the field.
+  const center = hand.left + hand.width / 2;
+  const offset = Math.min(
+    hand.width * 0.18,
+    Math.max(60, hand.cardWidth * 0.86)
+  );
+  const labelX = center - offset;
+  const labelY = hand.top + hand.height / 2;
+  const x = center + offset - (CARD_WIDTH * hand.scale) / 2;
+  const y = labelY - (CARD_HEIGHT * hand.scale) / 2;
   return {
     labelX,
     labelY,
@@ -524,8 +532,12 @@ function getGatherTarget(
   const angle = getHashUnit(hash, 0) * Math.PI * 2;
   const radius = 10 + getHashUnit(hash, 8) * 100;
   const { field } = layout;
-  const x = field.left + field.width / 2 + (Math.cos(angle) * radius - CARD_WIDTH / 2) * field.scale;
-  const y = field.top + field.height / 2 + (Math.sin(angle) * radius - CARD_HEIGHT / 2) * field.scale;
+  const x =
+    field.left + field.width / 2 +
+    (Math.cos(angle) * radius - CARD_WIDTH / 2) * field.scale;
+  const y =
+    field.top + field.height / 2 +
+    (Math.sin(angle) * radius - CARD_HEIGHT / 2) * field.scale;
   return {
     rotationDegrees: getSignedHashUnit(hash, 16) * 24 + (order % 7) - 3,
     screenScale: field.scale,

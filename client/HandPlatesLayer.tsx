@@ -1,6 +1,7 @@
 import { observer } from "mobx-react-lite";
 import { useBoardLayout } from "./BoardLayout";
 import { useClientContext } from "./ClientContext";
+import { useRoundEndSequence } from "./RoundEndSequence";
 import styles from "./HandPlatesLayer.module.css";
 
 export default observer(function HandPlatesLayer({
@@ -9,7 +10,8 @@ export default observer(function HandPlatesLayer({
   visiblePlayerIndices?: readonly number[];
 }) {
   const { state } = useClientContext();
-  const { rail, hands } = useBoardLayout();
+  const { rail, hands, focusedPlayerIndex } = useBoardLayout();
+  const { isAnimating } = useRoundEndSequence();
   return (
     <>
       {rail && <div className={styles.rail} style={rail} />}
@@ -32,26 +34,32 @@ export default observer(function HandPlatesLayer({
           <div
             key={player.socketId ?? i}
             className={
-              full ? styles.active : rail ? styles.row : styles.opponent
+              full && i !== focusedPlayerIndex
+                ? styles.active
+                : rail
+                  ? styles.row
+                  : styles.opponent
             }
             style={{ left, top, width, height }}
             aria-hidden="true"
           >
-            {piles.map(
-              (pile, column) =>
-                pile.length === 0 && (
-                  <div
-                    key={column}
-                    className={styles.outline}
-                    style={{
-                      left: hand.columns[column] - left,
-                      top: (column === 0 ? hand.pounceTop : hand.workTop) - top,
-                      width: cardWidth,
-                      height: cardHeight,
-                    }}
-                  />
-                )
-            )}
+            {!isAnimating &&
+              piles.map(
+                (pile, column) =>
+                  pile.length === 0 && (
+                    <div
+                      key={column}
+                      className={styles.outline}
+                      style={{
+                        left: hand.columns[column] - left,
+                        top:
+                          (column === 0 ? hand.pounceTop : hand.workTop) - top,
+                        width: cardWidth,
+                        height: cardHeight,
+                      }}
+                    />
+                  )
+              )}
           </div>
         );
       })}

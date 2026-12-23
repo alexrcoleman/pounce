@@ -206,7 +206,7 @@ export default observer(function Board({
   } = useResponsiveBoardLayout({
     activePlayerIndex,
     board,
-    focusedPlayerIndex,
+    focusedPlayerIndex: board.pouncer == null ? focusedPlayerIndex : null,
     isLeftHanded: settings.leftHandedMode,
     isTouchDevice: useTouchLayout,
     zoom: settings.scale,
@@ -594,7 +594,12 @@ const PlayerZoomTargets = observer(function PlayerZoomTargets({
   const activePlayerIndex = state.getActivePlayerIndex();
   const handledPointerRef = useRef(false);
 
-  if (!board || layout.mode !== "compact" || activePlayerIndex < 0) {
+  if (
+    !board ||
+    board.pouncer != null ||
+    layout.mode !== "compact" ||
+    activePlayerIndex < 0
+  ) {
     return null;
   }
 
@@ -733,10 +738,13 @@ const PileSection = observer(function PileSection({
     >
       {!showStartPanel && <div className={styles.fieldLabel}>Shared piles</div>}
       {showStartPanel && (
-        <div className={startPanelClassName} style={{
-          transform: `scale(${Math.min(1, width / 345, height / 280)})`,
-          minWidth: 310,
-        }}>
+        <div
+          className={startPanelClassName}
+          style={{
+            transform: `scale(${Math.min(1, width / 345, height / 280)})`,
+            minWidth: 310,
+          }}
+        >
           <div className={styles.startPanelHeader}>
             {isWaitingForHost ? (
               <>

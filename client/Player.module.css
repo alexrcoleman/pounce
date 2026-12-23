@@ -20,11 +20,13 @@
 .name {
   top: 0;
   pointer-events: auto;
+  width: max-content;
   cursor: help;
   z-index: 40;
 }
 .player[data-full="true"] .name {
   justify-content: center;
+  transform: translateX(-50%);
   max-height: 3em;
 }
 .marker {
