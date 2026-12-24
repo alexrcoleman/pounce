@@ -151,6 +151,9 @@ for (const playerCount of [2, 3, 4, 5, 6]) {
   close(portrait.field.width, 366);
   close(portrait.field.height, 366);
   close(portrait.field.left, 12);
+  // Restore the original handheld card widths, regardless of player count.
+  close(portrait.hands[0].cardWidth, 50.325);
+  assert.ok(portrait.field.cardWidth >= 43);
   assert.ok(portrait.field.top >= 140);
   assert.ok(portrait.hands[0].top >= 515);
   close(stackGeometry(portrait.hands[0], 9).gap, MIN_GRAB_HEIGHT);
@@ -173,6 +176,8 @@ for (const playerCount of [2, 3, 4, 5, 6]) {
       isLeftHanded,
     });
     close(field.width, field.height);
+    close(hands[0].cardWidth, 58.025);
+    close(field.cardWidth, portrait.field.cardWidth);
     if (isLeftHanded) {
       assert.ok(field.top >= 56, "leave space for the toolbar");
       assert.ok(field.left > hands[0].left + hands[0].width);
@@ -185,6 +190,22 @@ for (const playerCount of [2, 3, 4, 5, 6]) {
       assertSeparate(field, opponent);
     }
     assert.ok(stackGeometry(hands[0], 13).gap >= 17 - epsilon);
+  }
+
+  // A shorter screen can reduce the felt without shrinking every tap target
+  // by the same amount. Allow at most 3px of overlap between adjacent slots.
+  const short = createBoardLayout({
+    ...phone,
+    viewport: { width: 375, height: 667 },
+  });
+  assert.ok(short.field.width < 351);
+  assert.ok(short.field.cardWidth >= 35);
+  assert.ok(short.hands[0].cardWidth >= 48);
+  for (const { hands } of [portrait, short]) {
+    const { cardWidth, columns } = hands[0];
+    for (let i = 1; i < columns.length; i++) {
+      assert.ok(columns[i - 1] + cardWidth - columns[i] <= 3);
+    }
   }
 }
 

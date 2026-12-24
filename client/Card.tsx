@@ -143,11 +143,11 @@ const CardContentMemo = observer(function CardContent({
     location,
     rotationDegrees: cardRotation,
   });
-  // Only scale covered corners in the smaller, non-interactive hands.
+  // Fit the rank and suit inside the exposed strip of a long run.
   const covered =
     location.type === "solitaire" && location.cardIndex < pile.length - 1;
   const cornerScale =
-    covered && card.player !== activePlayerIndex && geometry.screenScale
+    covered && geometry.screenScale
       ? Math.min(
           1,
           stackGeometry(layout.hands[card.player], pile.length).gap /

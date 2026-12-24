@@ -13,6 +13,7 @@ export type Hand = Rect & {
   scale: number;
   cardWidth: number;
   cardHeight: number;
+  labelWidth: number;
   columns: number[];
   nameTop: number;
   workTop: number;
@@ -23,6 +24,8 @@ export type Hand = Rect & {
 };
 
 export const MIN_GRAB_HEIGHT = 24;
+export const COMPACT_HAND_WIDTH = 528;
+export const HAND_FRAME_INSET = 7; // 6px inset plus the inner border
 const maxSteps = 12;
 const rankHeight = 0.4; // Fraction of card width needed for a covered corner.
 const headingHeight = 0.55;
@@ -35,14 +38,29 @@ function handHeightForRun(width: number, grabHeight: number) {
   return targetWidth * (ratio + headingHeight) + maxSteps * grabHeight;
 }
 
-export function compactRunHeight(width: number, landscape: boolean) {
-  // In portrait, keep the hand's cards at their natural width up to the
-  // usual 24px spacing. Short landscape screens need the smaller minimum.
-  const coveredRank = (width / fullHandWidth) * rankHeight;
-  const grip = landscape
-    ? 17
-    : Math.max(17, Math.min(coveredRank, MIN_GRAB_HEIGHT));
-  return handHeightForRun(width, grip);
+// The original touch hand used a 528px canvas and a 1.2x card scale.
+// Reserve the grips separately so a long run never shrinks the whole hand.
+export function compactHandMetrics(
+  width: number,
+  landscape: boolean,
+  space: number
+) {
+  const target = baseWidth * 1.2 * Math.min(1, width / COMPACT_HAND_WIDTH);
+  const rank = (width / fullHandWidth) * rankHeight;
+  const grip = landscape ? 17 : Math.max(17, Math.min(rank, MIN_GRAB_HEIGHT));
+  const grips = maxSteps * grip;
+  // On the shortest landscape phones the label row won't fit above a run.
+  const labelRow = landscape ? 17 : 19;
+  const heading = space < grips + target * ratio + labelRow ? 6 : labelRow;
+  const cardWidth = Math.min(
+    target,
+    Math.max(space / fullRunHeight, (space - grips - heading) / ratio)
+  );
+  return {
+    cardWidth,
+    heading,
+    minHeight: Math.min(space, heading + cardWidth * ratio + grips),
+  };
 }
 
 export function localHandHeight(
@@ -62,25 +80,32 @@ export function handGeometry(
   rect: Rect,
   full: boolean,
   zoom: number,
-  playBottom?: number
+  playBottom?: number,
+  compact?: ReturnType<typeof compactHandMetrics>
 ): Hand {
   const { left, top, width, height } = rect;
   const local = playBottom !== undefined;
   const space = local ? Math.max(0, playBottom - top) : height;
-  const cardWidth = Math.min(
-    (width / (full ? fullHandWidth : 8.55)) * Math.min(zoom, 1),
-    local
-      ? (space / fullRunHeight) * Math.min(zoom, 1)
-      : Math.min(
-          (height * zoom) / (full ? 3.85 : 3.05),
-          height / (full ? 3.3 : 2.85)
-        )
-  );
+  const naturalWidth = width / (full ? fullHandWidth : 8.55);
+  const cardWidth = local
+    ? (compact?.cardWidth ?? Math.min(naturalWidth, space / fullRunHeight)) *
+      Math.min(zoom, 1)
+    : Math.min(
+        naturalWidth * Math.min(zoom, 1),
+        (height * zoom) / (full ? 3.85 : 3.05),
+        height / (full ? 3.3 : 2.85)
+      );
   const cardHeight = cardWidth * ratio;
-  const gap = cardWidth * (full ? 0.18 : 0.12);
-  const groupGap = local
-    ? Math.min(cardWidth, (width - 8.6 * cardWidth) / 2)
-    : gap * 1.55;
+  // On phones let adjacent edges overlap a little, keeping clear breaks
+  // on either side of the work piles and both outside cards in the frame.
+  const naturalGap = cardWidth * (full ? 0.18 : 0.12);
+  const groupGap = compact
+    ? cardWidth * 0.15
+    : local
+      ? Math.min(cardWidth, (width - 8.6 * cardWidth) / 2)
+      : naturalGap * 1.55;
+  const freeWidth = width - 2 * HAND_FRAME_INSET - 7 * cardWidth - 2 * groupGap;
+  const gap = compact ? Math.min(naturalGap, freeWidth / 6) : naturalGap;
   const start = left + (width - 7 * cardWidth - 6 * gap - 2 * groupGap) / 2;
   const columns = Array.from(
     { length: 7 },
@@ -93,8 +118,9 @@ export function handGeometry(
   const nameTop = local
     ? top + 0.06 * cardWidth
     : top + Math.max(0, height - (full ? 4.8 : 3.6) * cardWidth) / 2;
+  const heading = compact?.heading ?? headingHeight * cardWidth;
   const workTop = local
-    ? top + (cardWidth >= 32 ? headingHeight * cardWidth : 6)
+    ? top + (cardWidth >= 32 ? heading : 6)
     : nameTop + (full ? 1.07 : 0.81) * cardWidth;
   const bottom = playBottom ?? top + height - 0.24 * cardWidth;
   const spread = Math.max(0, bottom - workTop - cardHeight);
@@ -104,6 +130,7 @@ export function handGeometry(
     ...rect,
     cardWidth,
     cardHeight,
+    labelWidth: Math.min(naturalWidth, cardWidth),
     scale: cardWidth / baseWidth,
     columns,
     local,
@@ -141,11 +168,21 @@ export type Field = Rect & {
 
 // Reserve a fixed margin for the corners of a card at any rotation. Locations
 // are projected directly from the board, even when two piles are close.
-export function fieldGeometry(rect: Rect, zoom: number): Field {
+export function fieldGeometry(
+  rect: Rect,
+  zoom: number,
+  compactSpan?: number
+): Field {
   const { width, height } = rect;
   const margin = Math.min(width, height) * 0.036;
   const label = Math.min(height * 0.08, 36);
-  const cardWidth = Math.min(height / 7.45, width / 9.4) * zoom;
+  // Short phones have less felt below the opponents. Size touch targets
+  // from the screen, with a limit for very small squares.
+  const natural = Math.min(height / 7.45, width / 9.4);
+  const touchWidth = compactSpan
+    ? Math.min(baseWidth, compactSpan * 0.12, width / 6)
+    : 0;
+  const cardWidth = Math.max(natural, touchWidth) * zoom;
   const cardHeight = cardWidth * ratio;
   const scale = cardWidth / baseWidth;
   const diagonal = Math.hypot(cardWidth, cardHeight);
