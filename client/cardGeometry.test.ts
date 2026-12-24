@@ -133,12 +133,57 @@ function checkFieldEdges(field: Field) {
   );
 }
 
+// The portrait board should use nearly the full phone width and height
+// of a square. Only a second row of opponents needs extra space.
+for (const playerCount of [2, 3, 4, 5, 6]) {
+  const phone = {
+    playerCount,
+    activePlayerIndex: 0,
+    focusedPlayerIndex: null,
+    isTouchDevice: true,
+    isLeftHanded: false,
+    zoom: 1,
+  };
+  const portrait = createBoardLayout({
+    ...phone,
+    viewport: { width: 390, height: 844 },
+  });
+  close(portrait.field.width, 366);
+  assert.ok(portrait.field.height >= (playerCount <= 4 ? 345 : 300));
+  for (const opponent of portrait.hands.slice(1)) {
+    assert.ok(opponent.top + opponent.height < portrait.field.top);
+  }
+
+  for (const isLeftHanded of [false, true]) {
+    const { field, hands } = createBoardLayout({
+      ...phone,
+      viewport: { width: 844, height: 390 },
+      isLeftHanded,
+    });
+    close(field.width, field.height);
+    if (isLeftHanded) {
+      assert.ok(field.top >= 56, "leave space for the toolbar");
+      assert.ok(field.left > hands[0].left + hands[0].width);
+    } else {
+      close(field.height, 366);
+      assert.ok(field.left + field.width < hands[0].left);
+    }
+    for (const opponent of hands.slice(1)) {
+      assert.ok(opponent.top + opponent.height < hands[0].top);
+      assertSeparate(field, opponent);
+    }
+    assert.ok(stackGeometry(hands[0], 13).gap >= 17 - epsilon);
+  }
+}
+
 const screens = [
   [320, 568],
   [375, 667],
   [390, 844],
   [568, 320],
+  [667, 375],
   [844, 390],
+  [896, 414],
   [1024, 768],
   [900, 520],
   [1366, 768],
