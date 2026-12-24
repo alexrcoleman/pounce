@@ -13,9 +13,47 @@ require.extensions[".wav"] = (module, filename) => {
 };
 
 async function main(): Promise<void> {
+  await testRoundSoundsRespectVolume();
   await testGestureListenersStayRegisteredAfterUnlock();
   await testInterruptedContextDoesNotStartSilentSources();
+  await testFrozenClockAfterForeground();
+  await testResumeOnTouchRelease();
+  await testHealthyClockAndCancelledRecovery();
   restoreGlobals();
+}
+
+async function testRoundSoundsRespectVolume(): Promise<void> {
+  const env = installFakeBrowser("running");
+  const soundEffects = loadSoundEffectsModule();
+
+  soundEffects.playRoundSound("deal");
+  assert.equal(env.contexts.length, 0);
+
+  soundEffects.setSoundEffectVolumePercent(50);
+  soundEffects.playRoundSound("deal");
+  await flushAsyncWork();
+  soundEffects.playRoundSound("gather");
+  await flushAsyncWork();
+  assert.equal(env.sourceStartCount, 2);
+  assert.deepEqual(env.gains, [0.22, 0.175]);
+
+  soundEffects.playRoundSound("distribute");
+  env.now += 50;
+  soundEffects.playRoundSound("distribute");
+  env.now += 100;
+  soundEffects.playRoundSound("distribute");
+  await flushAsyncWork();
+  assert.equal(env.sourceStartCount, 4);
+  assert.deepEqual(env.gains.slice(2), [0.11, 0.11]);
+  assert.match(env.fetched[2], /distribute\.wav$/);
+  assert.match(env.fetched[3], /distribute_2\.wav$/);
+
+  soundEffects.setSoundEffectVolumePercent(0);
+  env.now += 200;
+  soundEffects.playRoundSound("distribute");
+  soundEffects.playRoundSound("gather");
+  await flushAsyncWork();
+  assert.equal(env.sourceStartCount, 4);
 }
 
 async function testGestureListenersStayRegisteredAfterUnlock(): Promise<void> {
@@ -61,14 +99,105 @@ async function testInterruptedContextDoesNotStartSilentSources(): Promise<void> 
   assert.equal(env.getWindowListenerCount("touchstart"), 1);
 }
 
+async function testFrozenClockAfterForeground(): Promise<void> {
+  const env = installFakeBrowser("running");
+  const sounds = loadSoundEffectsModule();
+  sounds.setSoundEffectVolumePercent(100);
+  env.dispatchWindowEvent("touchstart");
+  const context = env.contexts[0];
+  context.currentTime = 12;
+
+  env.setVisibility("hidden");
+  env.setVisibility("visible");
+  env.dispatchWindowEvent("pageshow");
+  env.dispatchWindowEvent("focus");
+  env.runTimers();
+  await flushAsyncWork();
+
+  assert.equal(context.suspendCalls, 1);
+  assert.equal(context.resumeCalls, 1);
+  assert.equal(env.sourceStartCount, 0);
+  sounds.playRoomActionSound({
+    type: "move",
+    actionId: "flip-after-foreground",
+    playerIndex: 0,
+    move: { type: "flip_deck" },
+    time: Date.now(),
+    revision: 1,
+  });
+  await flushAsyncWork();
+  assert.equal(env.sourceStartCount, 1);
+}
+
+async function testResumeOnTouchRelease(): Promise<void> {
+  for (const release of ["touchend", "pointerup"]) {
+    const env = installFakeBrowser("running");
+    const sounds = loadSoundEffectsModule();
+    sounds.setSoundEffectVolumePercent(100);
+    env.dispatchWindowEvent("touchstart");
+    const context = env.contexts[0];
+    env.setVisibility("hidden");
+    context.state = "interrupted";
+    env.nextResumeState = "interrupted";
+    env.dispatchWindowEvent("focus");
+    assert.equal(context.resumeCalls, 0);
+
+    env.setVisibility("visible");
+    env.dispatchWindowEvent("touchstart");
+    await flushAsyncWork();
+    assert.equal(context.state, "interrupted");
+    env.nextResumeState = "running";
+    env.dispatchWindowEvent(release);
+    assert.equal(context.state, "running");
+
+    sounds.setSoundEffectVolumePercent(0);
+    assert.equal(env.getWindowListenerCount(release), 0);
+  }
+}
+
+async function testHealthyClockAndCancelledRecovery(): Promise<void> {
+  const env = installFakeBrowser("running");
+  const sounds = loadSoundEffectsModule();
+  sounds.setSoundEffectVolumePercent(100);
+  env.dispatchWindowEvent("touchstart");
+  const context = env.contexts[0];
+  env.dispatchWindowEvent("pageshow");
+  context.currentTime += 0.3;
+  env.runTimers();
+
+  env.dispatchWindowEvent("focus");
+  env.setVisibility("hidden");
+  env.runTimers();
+  env.setVisibility("visible");
+  sounds.setSoundEffectVolumePercent(0);
+  env.runTimers();
+  await flushAsyncWork();
+  assert.equal(context.suspendCalls, 0);
+  assert.equal(context.resumeCalls, 0);
+}
+
 function installFakeBrowser(initialAudioState: FakeAudioContextState) {
   const windowListeners = new Map<string, Set<StoredListener>>();
   const documentListeners = new Map<string, Set<StoredListener>>();
   const contexts: FakeAudioContext[] = [];
+  const timers = new Map<number, () => void>();
+  let nextTimer = 1;
   const env = {
     contexts,
     nextResumeState: "running" as FakeAudioContextState,
+    gains: [] as number[],
+    now: 0,
+    fetched: [] as string[],
     sourceStartCount: 0,
+    setVisibility(visibility: "visible" | "hidden") {
+      fakeDocument.visibilityState = visibility;
+      dispatchEvent(documentListeners, "visibilitychange");
+    },
+    runTimers() {
+      const pending = Array.from(timers.values());
+      timers.clear();
+      pending.forEach((callback) => callback());
+    },
     dispatchWindowEvent(eventName: string) {
       dispatchEvent(windowListeners, eventName);
     },
@@ -84,8 +213,14 @@ function installFakeBrowser(initialAudioState: FakeAudioContextState) {
     }
   }
 
+  async function fakeFetch(url: string) {
+    env.fetched.push(url);
+    return { ok: true, arrayBuffer: async () => new ArrayBuffer(8) };
+  }
+
   const fakeWindow = {
     AudioContext: TestAudioContext,
+    performance: { now: () => env.now },
     addEventListener(
       eventName: string,
       listener: StoredListener
@@ -101,7 +236,14 @@ function installFakeBrowser(initialAudioState: FakeAudioContextState) {
     requestIdleCallback(): number {
       return 1;
     },
-    setTimeout,
+    setTimeout(callback: () => void) {
+      const id = nextTimer++;
+      timers.set(id, callback);
+      return id;
+    },
+    clearTimeout(id: number) {
+      timers.delete(id);
+    },
     fetch: fakeFetch,
   };
   const fakeDocument = {
@@ -130,12 +272,14 @@ function installFakeBrowser(initialAudioState: FakeAudioContextState) {
 class FakeAudioContext {
   currentTime = 0;
   resumeCalls = 0;
+  suspendCalls = 0;
   private readonly listeners = new Map<string, Set<StoredListener>>();
 
   constructor(
     public state: FakeAudioContextState,
     private readonly env: {
       nextResumeState: FakeAudioContextState;
+      gains: number[];
       sourceStartCount: number;
     }
   ) {}
@@ -146,6 +290,12 @@ class FakeAudioContext {
 
   removeEventListener(eventName: string, listener: StoredListener): void {
     removeListener(this.listeners, eventName, listener);
+  }
+
+  async suspend(): Promise<void> {
+    this.suspendCalls += 1;
+    this.state = "suspended";
+    dispatchEvent(this.listeners, "statechange");
   }
 
   async resume(): Promise<void> {
@@ -178,7 +328,7 @@ class FakeAudioContext {
 
   createGain(): GainNode {
     return {
-      gain: { setValueAtTime() {} },
+      gain: { setValueAtTime: (value: number) => this.env.gains.push(value) },
       connect() {},
       disconnect() {},
     } as unknown as GainNode;
@@ -218,16 +368,6 @@ function dispatchEvent(
     }
 
     listener.handleEvent({ type: eventName } as Event);
-  });
-}
-
-function fakeFetch(): Promise<{
-  ok: true;
-  arrayBuffer: () => Promise<ArrayBuffer>;
-}> {
-  return Promise.resolve({
-    ok: true,
-    arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)),
   });
 }
 

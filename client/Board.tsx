@@ -13,6 +13,7 @@ import type { CSSProperties } from "react";
 import { DndProvider } from "react-dnd";
 import DragReporter from "./DragReporter";
 import { type Move } from "../shared/MoveHandler";
+import { playRoundSound } from "./soundEffects";
 import PlayerArea from "./PlayerArea";
 import PauseOverlay from "./PauseOverlay";
 import ScoresTable from "./ScoresTable";
@@ -177,6 +178,22 @@ export default observer(function Board({
   const activePlayerIndex = state.getActivePlayerIndex();
   const activePlayer =
     activePlayerIndex >= 0 ? board.players[activePlayerIndex] : undefined;
+  // A late deal adds hands while isDealt stays true. Mounting an already
+  // dealt table or starting a round with those hands should stay quiet.
+  const { isDealt } = board;
+  const dealtHands =
+    isDealt && !board.isActive
+      ? board.players.filter((player) => player.pounceDeck.length > 0).length
+      : 0;
+  const previousDeal = useRef({ isDealt, dealtHands });
+  useEffect(() => {
+    const previous = previousDeal.current;
+    if (isDealt && (!previous.isDealt || dealtHands > previous.dealtHands)) {
+      playRoundSound("deal");
+    }
+    previousDeal.current = { isDealt, dealtHands };
+  }, [isDealt, dealtHands]);
+
   const isAcceptingMoves = useIsBoardAcceptingMoves(state, board);
   const canInteractWithCards =
     !isInteractionDisabled &&
