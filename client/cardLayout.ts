@@ -1,6 +1,7 @@
 import {
   CARD_HEIGHT,
   CARD_WIDTH,
+  FIELD_PILE_AREA_SIZE,
   FIELD_STACK_CARD_GAP,
 } from "../shared/CardLocations";
 
@@ -43,7 +44,8 @@ function handHeightForRun(width: number, grabHeight: number) {
 export function compactHandMetrics(
   width: number,
   landscape: boolean,
-  space: number
+  space: number,
+  longestRun: number
 ) {
   const target = baseWidth * 1.2 * Math.min(1, width / COMPACT_HAND_WIDTH);
   const rank = (width / fullHandWidth) * rankHeight;
@@ -56,9 +58,14 @@ export function compactHandMetrics(
     target,
     Math.max(space / fullRunHeight, (space - grips - heading) / ratio)
   );
+  // Leave eight cards' worth of room even at the deal. A ninth card can
+  // still get 24px per step. Longer runs keep at least the full-run grip.
+  const steps = Math.max(7, longestRun - 1);
+  const needed = Math.max(steps * grip, Math.min(steps, 8) * MIN_GRAB_HEIGHT);
   return {
     cardWidth,
     heading,
+    maxOffset: Math.max(0, grips - needed),
     minHeight: Math.min(space, heading + cardWidth * ratio + grips),
   };
 }
@@ -166,23 +173,29 @@ export type Field = Rect & {
   rangeY: number;
 };
 
-// Reserve a fixed margin for the corners of a card at any rotation. Locations
-// are projected directly from the board, even when two piles are close.
-export function fieldGeometry(
-  rect: Rect,
-  zoom: number,
-  compactSpan?: number
-): Field {
+// The original phone field maps a 500-unit pile area onto a 577-unit
+// square. Cards and drop positions share that scale, including at the edges.
+export function compactFieldGeometry(rect: Rect): Field {
+  const scale = rect.width / (FIELD_PILE_AREA_SIZE + CARD_HEIGHT);
+  const range = FIELD_PILE_AREA_SIZE * scale;
+  return {
+    ...rect,
+    scale,
+    cardWidth: baseWidth * scale,
+    cardHeight: CARD_HEIGHT * CARD_BASE_SCALE * scale,
+    insetX: 0,
+    insetY: 0,
+    rangeX: range,
+    rangeY: range,
+  };
+}
+
+// The desktop field leaves a margin for the corners of rotated cards.
+export function fieldGeometry(rect: Rect, zoom: number): Field {
   const { width, height } = rect;
   const margin = Math.min(width, height) * 0.036;
   const label = Math.min(height * 0.08, 36);
-  // Short phones have less felt below the opponents. Size touch targets
-  // from the screen, with a limit for very small squares.
-  const natural = Math.min(height / 7.45, width / 9.4);
-  const touchWidth = compactSpan
-    ? Math.min(baseWidth, compactSpan * 0.12, width / 6)
-    : 0;
-  const cardWidth = Math.max(natural, touchWidth) * zoom;
+  const cardWidth = Math.min(height / 7.45, width / 9.4) * zoom;
   const cardHeight = cardWidth * ratio;
   const scale = cardWidth / baseWidth;
   const diagonal = Math.hypot(cardWidth, cardHeight);
