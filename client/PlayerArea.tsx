@@ -44,6 +44,11 @@ export default observer(function PlayerArea({ player, playerIndex }: Props) {
   ]
     .filter(Boolean)
     .join(" · ");
+  // Center the local labels between the frame (6px inset + 1px line) and the cards.
+  const frameEdge = 7;
+  const labelRow = hand.local
+    ? { top: frameEdge, height: workTop - top - frameEdge }
+    : { top: workTop - top - cw * 0.39 };
   const label = (start: number, end: number, text: string) => (
     <span
       className={styles.label}
@@ -51,10 +56,9 @@ export default observer(function PlayerArea({ player, playerIndex }: Props) {
       data-group={end > start}
       style={{
         left: columns[start] - left,
-        top:
-          (start === 0 && hand.local
-            ? pounceTop - cw * 0.97
-            : workTop - cw * 0.39) - top,
+        ...(start === 0 && hand.local
+          ? { top: pounceTop - top - cw * 0.97 }
+          : labelRow),
         width: columns[end] - columns[start] + cw,
       }}
     >
