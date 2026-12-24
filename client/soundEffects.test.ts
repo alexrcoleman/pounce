@@ -16,6 +16,9 @@ async function main(): Promise<void> {
   await testRoundSoundsRespectVolume();
   await testGestureListenersStayRegisteredAfterUnlock();
   await testInterruptedContextDoesNotStartSilentSources();
+  await testFrozenClockAfterForeground();
+  await testResumeOnTouchRelease();
+  await testHealthyClockAndCancelledRecovery();
   restoreGlobals();
 }
 
@@ -96,10 +99,89 @@ async function testInterruptedContextDoesNotStartSilentSources(): Promise<void> 
   assert.equal(env.getWindowListenerCount("touchstart"), 1);
 }
 
+async function testFrozenClockAfterForeground(): Promise<void> {
+  const env = installFakeBrowser("running");
+  const sounds = loadSoundEffectsModule();
+  sounds.setSoundEffectVolumePercent(100);
+  env.dispatchWindowEvent("touchstart");
+  const context = env.contexts[0];
+  context.currentTime = 12;
+
+  env.setVisibility("hidden");
+  env.setVisibility("visible");
+  env.dispatchWindowEvent("pageshow");
+  env.dispatchWindowEvent("focus");
+  env.runTimers();
+  await flushAsyncWork();
+
+  assert.equal(context.suspendCalls, 1);
+  assert.equal(context.resumeCalls, 1);
+  assert.equal(env.sourceStartCount, 0);
+  sounds.playRoomActionSound({
+    type: "move",
+    actionId: "flip-after-foreground",
+    playerIndex: 0,
+    move: { type: "flip_deck" },
+    time: Date.now(),
+    revision: 1,
+  });
+  await flushAsyncWork();
+  assert.equal(env.sourceStartCount, 1);
+}
+
+async function testResumeOnTouchRelease(): Promise<void> {
+  for (const release of ["touchend", "pointerup"]) {
+    const env = installFakeBrowser("running");
+    const sounds = loadSoundEffectsModule();
+    sounds.setSoundEffectVolumePercent(100);
+    env.dispatchWindowEvent("touchstart");
+    const context = env.contexts[0];
+    env.setVisibility("hidden");
+    context.state = "interrupted";
+    env.nextResumeState = "interrupted";
+    env.dispatchWindowEvent("focus");
+    assert.equal(context.resumeCalls, 0);
+
+    env.setVisibility("visible");
+    env.dispatchWindowEvent("touchstart");
+    await flushAsyncWork();
+    assert.equal(context.state, "interrupted");
+    env.nextResumeState = "running";
+    env.dispatchWindowEvent(release);
+    assert.equal(context.state, "running");
+
+    sounds.setSoundEffectVolumePercent(0);
+    assert.equal(env.getWindowListenerCount(release), 0);
+  }
+}
+
+async function testHealthyClockAndCancelledRecovery(): Promise<void> {
+  const env = installFakeBrowser("running");
+  const sounds = loadSoundEffectsModule();
+  sounds.setSoundEffectVolumePercent(100);
+  env.dispatchWindowEvent("touchstart");
+  const context = env.contexts[0];
+  env.dispatchWindowEvent("pageshow");
+  context.currentTime += 0.3;
+  env.runTimers();
+
+  env.dispatchWindowEvent("focus");
+  env.setVisibility("hidden");
+  env.runTimers();
+  env.setVisibility("visible");
+  sounds.setSoundEffectVolumePercent(0);
+  env.runTimers();
+  await flushAsyncWork();
+  assert.equal(context.suspendCalls, 0);
+  assert.equal(context.resumeCalls, 0);
+}
+
 function installFakeBrowser(initialAudioState: FakeAudioContextState) {
   const windowListeners = new Map<string, Set<StoredListener>>();
   const documentListeners = new Map<string, Set<StoredListener>>();
   const contexts: FakeAudioContext[] = [];
+  const timers = new Map<number, () => void>();
+  let nextTimer = 1;
   const env = {
     contexts,
     nextResumeState: "running" as FakeAudioContextState,
@@ -107,6 +189,15 @@ function installFakeBrowser(initialAudioState: FakeAudioContextState) {
     now: 0,
     fetched: [] as string[],
     sourceStartCount: 0,
+    setVisibility(visibility: "visible" | "hidden") {
+      fakeDocument.visibilityState = visibility;
+      dispatchEvent(documentListeners, "visibilitychange");
+    },
+    runTimers() {
+      const pending = Array.from(timers.values());
+      timers.clear();
+      pending.forEach((callback) => callback());
+    },
     dispatchWindowEvent(eventName: string) {
       dispatchEvent(windowListeners, eventName);
     },
@@ -145,7 +236,14 @@ function installFakeBrowser(initialAudioState: FakeAudioContextState) {
     requestIdleCallback(): number {
       return 1;
     },
-    setTimeout,
+    setTimeout(callback: () => void) {
+      const id = nextTimer++;
+      timers.set(id, callback);
+      return id;
+    },
+    clearTimeout(id: number) {
+      timers.delete(id);
+    },
     fetch: fakeFetch,
   };
   const fakeDocument = {
@@ -174,6 +272,7 @@ function installFakeBrowser(initialAudioState: FakeAudioContextState) {
 class FakeAudioContext {
   currentTime = 0;
   resumeCalls = 0;
+  suspendCalls = 0;
   private readonly listeners = new Map<string, Set<StoredListener>>();
 
   constructor(
@@ -191,6 +290,12 @@ class FakeAudioContext {
 
   removeEventListener(eventName: string, listener: StoredListener): void {
     removeListener(this.listeners, eventName, listener);
+  }
+
+  async suspend(): Promise<void> {
+    this.suspendCalls += 1;
+    this.state = "suspended";
+    dispatchEvent(this.listeners, "statechange");
   }
 
   async resume(): Promise<void> {
