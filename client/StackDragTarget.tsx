@@ -5,19 +5,14 @@ import { computed, toJS } from "mobx";
 import { observer } from "mobx-react-lite";
 import { couldMatch, peek } from "../shared/CardUtils";
 import { useClientContext } from "./ClientContext";
-import {
-  CARD_HEIGHT,
-  CARD_WIDTH,
-  PLAYER_STACK_CARD_GAP,
-} from "../shared/CardLocations";
 
 type Props = {
   stack: CardState[];
   onDrop: (source: CardDnDItem, clientOffset?: DropClientOffset | null) => void;
   left: number;
   top: number;
-  scale?: number;
-  cardScale?: number;
+  width: number;
+  height: number;
   cursorLocation: CursorLocation;
   onUpdateDragTarget: (location: CursorLocation) => void;
 };
@@ -56,14 +51,13 @@ export default observer(function StackDragTarget({
   stack,
   left,
   top,
-  scale = 1,
-  cardScale = 1.1,
+  width,
+  height,
   cursorLocation,
   onUpdateDragTarget,
 }: Props) {
   const card = toJS(peek(stack));
   const highestCard = toJS(stack[0]);
-  const stackHeight = stack.length;
   const { state } = useClientContext();
   const hasEmptyStack = computed(() =>
     state.board!.players[state.getActivePlayerIndex()].stacks.some(
@@ -92,21 +86,12 @@ export default observer(function StackDragTarget({
       hasEmptyStack,
     ]
   );
-  // if (!canDrop) {
-  //   return null;
-  // }
-  const targetWidth = CARD_WIDTH * cardScale * scale + 2 * buffer;
-  const targetHeight =
-    (CARD_HEIGHT * cardScale +
-      Math.max(stackHeight - 1, 0) * PLAYER_STACK_CARD_GAP) *
-      scale +
-    2 * buffer;
   return (
     <div
       style={
         {
-          height: targetHeight,
-          width: targetWidth,
+          height: height + 2 * buffer,
+          width: width + 2 * buffer,
           backgroundColor: isOver && canDrop ? "rgba(255,255,0,.5)" : "",
           outline: canDrop ? "1px solid yellow" : "",
           borderRadius: 4,

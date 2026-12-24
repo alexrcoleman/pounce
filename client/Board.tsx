@@ -59,15 +59,9 @@ import {
 } from "./dragInputMode";
 import {
   BoardLayoutProvider,
-  FIELD_LEFT,
-  FIELD_SIZE,
-  FIELD_TOP,
-  PLAYER_HEIGHT,
-  PLAYER_WIDTH,
   useBoardLayout,
   useResponsiveBoardLayout,
 } from "./BoardLayout";
-import { getPlayerLocation } from "../shared/CardLocations";
 import type { AIMode } from "../shared/RoomState";
 type Props = {
   executeMove: (move: Move) => void;
@@ -212,10 +206,13 @@ export default observer(function Board({
   } = useResponsiveBoardLayout({
     activePlayerIndex,
     board,
-    focusedPlayerIndex,
+    focusedPlayerIndex: board.pouncer == null ? focusedPlayerIndex : null,
     isLeftHanded: settings.leftHandedMode,
     isTouchDevice: useTouchLayout,
     zoom: settings.scale,
+    solo:
+      visiblePlayerIndices?.length === 1 &&
+      visiblePlayerIndices[0] === activePlayerIndex,
   });
 
   useIsomorphicLayoutEffect(() => {
@@ -485,12 +482,10 @@ function RoundStartOverlay({
     board.roundStartsAt ?? null
   );
   const [noticeServerNow, setNoticeServerNow] = useState(getOverlayServerTime);
-  const fieldArea = { type: "field" } as const;
-  const [left, top] = layout.mapPoint(
-    [FIELD_LEFT + FIELD_SIZE / 2, FIELD_TOP + FIELD_SIZE / 2],
-    fieldArea
-  );
-  const scale = layout.getScale(fieldArea);
+  const { field } = layout;
+  const left = field.left + field.width / 2;
+  const top = field.top + field.height / 2;
+  const scale = field.scale;
 
   useEffect(() => {
     const wasRoundActive = wasRoundActiveRef.current;
@@ -582,11 +577,6 @@ function RoundStartOverlay({
   );
 }
 
-const PLAYER_ZOOM_HIT_LEFT = -24;
-const PLAYER_ZOOM_HIT_TOP = 0;
-const PLAYER_ZOOM_HIT_WIDTH = PLAYER_WIDTH + 56;
-const PLAYER_ZOOM_HIT_HEIGHT = PLAYER_HEIGHT;
-
 const PlayerZoomTargets = observer(function PlayerZoomTargets({
   onTogglePlayer,
   visiblePlayerIndices,
@@ -600,7 +590,12 @@ const PlayerZoomTargets = observer(function PlayerZoomTargets({
   const activePlayerIndex = state.getActivePlayerIndex();
   const handledPointerRef = useRef(false);
 
-  if (!board || layout.mode !== "compact" || activePlayerIndex < 0) {
+  if (
+    !board ||
+    board.pouncer != null ||
+    layout.mode !== "compact" ||
+    activePlayerIndex < 0
+  ) {
     return null;
   }
 
@@ -619,16 +614,7 @@ const PlayerZoomTargets = observer(function PlayerZoomTargets({
           return null;
         }
 
-        const [, playerTop] = getPlayerLocation(
-          playerIndex,
-          activePlayerIndex
-        );
-        const playerArea = { type: "player", playerIndex } as const;
-        const scale = layout.getScale(playerArea);
-        const [left, top] = layout.mapPoint(
-          [PLAYER_ZOOM_HIT_LEFT, playerTop + PLAYER_ZOOM_HIT_TOP],
-          playerArea
-        );
+        const { left, top, width, height } = layout.hands[playerIndex];
         const label =
           isFocusedPlayer || isActivePlayer
             ? "Show all players"
@@ -656,9 +642,9 @@ const PlayerZoomTargets = observer(function PlayerZoomTargets({
             style={
               {
                 "--player-color": player.color,
-                transform: `translate(${left}px, ${top}px) scale(${scale})`,
-                width: PLAYER_ZOOM_HIT_WIDTH,
-                height: PLAYER_ZOOM_HIT_HEIGHT,
+                transform: `translate(${left}px, ${top}px)`,
+                width,
+                height,
               } as CSSProperties
             }
             title={label}
@@ -678,9 +664,7 @@ const PileSection = observer(function PileSection({
   const { settings, state, socket } = useClientContext();
   const board = state.board!;
   const layout = useBoardLayout();
-  const fieldArea = { type: "field" } as const;
-  const [left, top] = layout.mapPoint([FIELD_LEFT, FIELD_TOP], fieldArea);
-  const scale = layout.getScale(fieldArea);
+  const { left, top, width, height } = layout.field;
   const isHost = state.getIsHost();
   const canManageRound = !board.isActive && isHost;
   const canDealHands = canManageRound && !board.isDealt && board.pouncer == null;
@@ -743,13 +727,20 @@ const PileSection = observer(function PileSection({
       className={styles.pileSection}
       data-center-drag-area="true"
       style={{
-        width: FIELD_SIZE,
-        height: FIELD_SIZE,
-        transform: `translate(${left}px, ${top}px) scale(${scale})`,
+        width,
+        height,
+        transform: `translate(${left}px, ${top}px)`,
       }}
     >
+      {!showStartPanel && <div className={styles.fieldLabel}>Shared piles</div>}
       {showStartPanel && (
-        <div className={startPanelClassName}>
+        <div
+          className={startPanelClassName}
+          style={{
+            transform: `scale(${Math.min(1, width / 345, height / 280)})`,
+            minWidth: 310,
+          }}
+        >
           <div className={styles.startPanelHeader}>
             {isWaitingForHost ? (
               <>

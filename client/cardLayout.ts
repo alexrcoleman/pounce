@@ -1,4 +1,3 @@
-import type { BoardLayoutArea, BoardLayoutMode } from "./BoardLayout";
 import {
   CARD_HEIGHT,
   CARD_WIDTH,
@@ -174,29 +173,4 @@ export function fieldPosition(field: Field, x: number, y: number): Point {
     field.rangeX ? unit((x - field.insetX) / field.rangeX) : 0.5,
     field.rangeY ? unit((y - field.insetY) / field.rangeY) : 0.5,
   ];
-}
-
-export const COMPACT_ACTIVE_CARD_SCALE = 1.2;
-
-export function getCardScaleMultiplier({
-  area,
-  cardPlayer,
-  fullSizePlayerIndices,
-  isScaleDown,
-  mode,
-}: {
-  area: BoardLayoutArea;
-  cardPlayer: number;
-  fullSizePlayerIndices: number[];
-  isScaleDown: boolean;
-  mode: BoardLayoutMode;
-}) {
-  const touchActiveScale =
-    mode !== "standard" &&
-    area.type === "player" &&
-    fullSizePlayerIndices.includes(cardPlayer)
-      ? COMPACT_ACTIVE_CARD_SCALE
-      : 1;
-
-  return (isScaleDown ? 0.9 : CARD_BASE_SCALE) * touchActiveScale;
 }

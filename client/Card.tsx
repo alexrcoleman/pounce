@@ -1,6 +1,7 @@
 import type { CardState } from "../shared/GameUtils";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { stackGeometry } from "./cardLayout";
 import CardFace from "./CardFace";
 import { useDragHandoff } from "./DragGhost";
 import useDropFeedback from "./useDropFeedback";
@@ -115,14 +116,6 @@ const CardContentMemo = observer(function CardContent({
     );
   }).get();
 
-  const fullSizePlayerIndices =
-    layout.mode !== "standard"
-      ? layout.fullSizePlayerIndices
-      : [activePlayerIndex];
-  const scaleDown =
-    location.type !== "field_stack" &&
-    !fullSizePlayerIndices.includes(card.player);
-
   const nextSource = computed(() => getSource(card, state, location)).get();
   const sourceKey = getSourceKey(nextSource);
   const source = useMemo(() => nextSource, [sourceKey]);
@@ -145,12 +138,22 @@ const CardContentMemo = observer(function CardContent({
   const geometry = getCardScreenGeometry({
     area: layoutArea,
     card,
-    isScaleDown: scaleDown,
+    stackLength: pile.length,
     layout,
     location,
-    position: [positionX, positionY],
     rotationDegrees: cardRotation,
   });
+  // Only scale covered corners in the smaller, non-interactive hands.
+  const covered =
+    location.type === "solitaire" && location.cardIndex < pile.length - 1;
+  const cornerScale =
+    covered && card.player !== activePlayerIndex && geometry.screenScale
+      ? Math.min(
+          1,
+          stackGeometry(layout.hands[card.player], pile.length).gap /
+            (22 * geometry.screenScale)
+        )
+      : 1;
   const zIndexBase =
     geometry.area.type === "player" &&
     layout.fullSizePlayerIndices.includes(card.player)
@@ -322,6 +325,7 @@ const CardContentMemo = observer(function CardContent({
         {
           zIndex: visualZIndex,
           "--c": color,
+          "--corner-scale": roundEndPresentation ? 1 : cornerScale,
           "--card-transition-delay": `${
             roundEndPresentation?.transitionDelayMs ?? 0
           }ms`,

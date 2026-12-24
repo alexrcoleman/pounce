@@ -8,8 +8,8 @@ import { MutableRefObject, useRef } from "react";
 import type { XYCoord } from "react-dnd";
 
 import { useDrop } from "react-dnd";
-import { FIELD_SIZE } from "./BoardLayout";
-import { FIELD_PILE_AREA_SIZE } from "../shared/CardLocations";
+import { useBoardLayout } from "./BoardLayout";
+import { fieldPosition, type Field } from "./cardLayout";
 import type { CursorLocation } from "../shared/GameUtils";
 import styles from "./Board.module.css";
 
@@ -29,6 +29,7 @@ export default observer(function FieldDragTarget({
   onMoveFieldStack,
   onUpdateDragTarget,
 }: Props) {
+  const { field } = useBoardLayout();
   const ref = useRef<HTMLDivElement>(null);
   const lastUpdateRef = useRef({ key: "", time: 0 });
   const [{ isOver, canDrop }, drop] = useDrop(
@@ -41,13 +42,14 @@ export default observer(function FieldDragTarget({
           position =
             "card" in item
               ? getCardDropPosition(
+                  field,
                   ref.current,
                   item,
                   monitor.getDifferenceFromInitialOffset(),
                   monitor.getSourceClientOffset() ?? loc
                 )
               : getStackDropPosition(
-                  ref.current,
+                  field,
                   item,
                   monitor.getDifferenceFromInitialOffset()
                 );
@@ -81,6 +83,7 @@ export default observer(function FieldDragTarget({
 
         const position = quantizeFieldCursorPosition(
           getCardDropPosition(
+            field,
             ref.current,
             item,
             monitor.getDifferenceFromInitialOffset(),
@@ -103,7 +106,7 @@ export default observer(function FieldDragTarget({
         });
       },
     }),
-    [onDrop, onMoveFieldStack, onUpdateDragTarget]
+    [field, onDrop, onMoveFieldStack, onUpdateDragTarget]
   );
   if (!canDrop) {
     return null;
@@ -114,8 +117,11 @@ export default observer(function FieldDragTarget({
       data-can-drop={canDrop ? "true" : "false"}
       data-is-over={isOver && canDrop ? "true" : "false"}
       style={{
-        height: FIELD_SIZE,
-        width: FIELD_SIZE,
+        position: "absolute",
+        left: field.left,
+        top: field.top,
+        width: field.width,
+        height: field.height,
       }}
       ref={(item) => {
         drop(item);
@@ -126,63 +132,41 @@ export default observer(function FieldDragTarget({
 });
 
 function getCardDropPosition(
+  field: Field,
   element: HTMLDivElement,
   item: CardDnDItem,
   dragDelta: XYCoord | null,
   fallbackLoc: XYCoord
 ): [number, number] {
-  return getFieldPilePosition(
-    element,
-    getDraggedAnchorPosition(item.initialClientPosition, dragDelta, fallbackLoc)
+  // The card origin and field are both relative to the board. Keep the
+  // original grab offset, including when the page has safe-area padding.
+  if (dragDelta) {
+    const [x, y] = item.initialClientPosition;
+    return fieldPosition(
+      field,
+      x + dragDelta.x - field.left,
+      y + dragDelta.y - field.top
+    );
+  }
+  const rect = element.getBoundingClientRect();
+  return fieldPosition(
+    field,
+    fallbackLoc.x - rect.left,
+    fallbackLoc.y - rect.top
   );
 }
 
 function getStackDropPosition(
-  element: HTMLDivElement,
+  field: Field,
   item: FieldStackDnDItem,
   dragDelta: XYCoord | null
 ): [number, number] {
-  if (!dragDelta) {
-    return item.initialPosition;
-  }
-
-  const fieldScale = getFieldScale(element);
+  if (!dragDelta) return item.initialPosition;
+  const [x, y] = item.initialPosition;
   return [
-    item.initialPosition[0] +
-      dragDelta.x / fieldScale / FIELD_PILE_AREA_SIZE,
-    item.initialPosition[1] +
-      dragDelta.y / fieldScale / FIELD_PILE_AREA_SIZE,
+    field.rangeX ? x + dragDelta.x / field.rangeX : x,
+    field.rangeY ? y + dragDelta.y / field.rangeY : y,
   ];
-}
-
-function getFieldPilePosition(
-  element: HTMLDivElement,
-  loc: XYCoord
-): [number, number] {
-  const rect = element.getBoundingClientRect();
-  const fieldScale = getFieldScale(element);
-  return [
-    ((loc.x - rect.x) / fieldScale) / FIELD_PILE_AREA_SIZE,
-    ((loc.y - rect.y) / fieldScale) / FIELD_PILE_AREA_SIZE,
-  ];
-}
-
-function getDraggedAnchorPosition(
-  initialPosition: [number, number],
-  dragDelta: XYCoord | null,
-  fallbackLoc: XYCoord
-): XYCoord {
-  if (!dragDelta) {
-    return fallbackLoc;
-  }
-  return {
-    x: initialPosition[0] + dragDelta.x,
-    y: initialPosition[1] + dragDelta.y,
-  };
-}
-
-function getFieldScale(element: HTMLDivElement) {
-  return element.getBoundingClientRect().width / FIELD_SIZE;
 }
 
 function quantizeFieldCursorPosition(
