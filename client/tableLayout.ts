@@ -1,6 +1,7 @@
 import {
   fieldGeometry,
   handGeometry,
+  handHeightForRun,
   localHandHeight,
   type Rect,
 } from "./cardLayout";
@@ -100,49 +101,52 @@ export function createBoardLayout({
       });
     }
   } else {
+    const pad = 12;
     const gap = 8;
     const horizontal = mode === "touchLandscape";
-    const pad = Math.min(12, width * 0.022);
-    const w = width - 2 * pad;
+    const w = Math.max(1, width - 2 * pad);
     const h = Math.max(1, height - header - pad);
-    const dock = horizontal ? Math.min(w * 0.5, h * 1.6) : w;
-    const x = horizontal && !isLeftHanded ? width - pad - dock : pad;
-    // In landscape the full height of the hand column is available to
-    // drag long runs. Opponent rows stay above the felt throughout play.
-    const opponentsLeft =
-      horizontal && !isLeftHanded ? pad : horizontal ? x + dock + gap : x;
-    const opponentsWidth = horizontal ? w - dock - gap : dock;
-    const columns =
-      focus !== null || count <= 1 ? 1 : Math.max(2, Math.ceil(count / 2));
-    const rows = focus !== null ? 1 : count ? Math.ceil(count / columns) : 0;
-    const slotWidth = Math.max(
-      0,
-      (opponentsWidth - gap * (columns - 1)) / columns
+    const dock = horizontal ? Math.min(w / 2, 528) : w;
+    const handLeft = horizontal && !isLeftHanded ? width - pad - dock : pad;
+    const fieldLeft = horizontal && isLeftHanded ? pad + dock + gap : pad;
+    const fieldWidth = horizontal ? w - dock - gap : w;
+
+    // In landscape, put opponents above our hand whenever a full run
+    // leaves room for a row. Short phones use the field column instead.
+    const bottomMargin = playBottom - (height - pad);
+    const compactGrabHeight = 17;
+    const minHandHeight =
+      handHeightForRun(dock, compactGrabHeight) - bottomMargin;
+    const roomAboveHand = h - minHandHeight - gap;
+    const minRowHeight = 30;
+    const maxRows = Math.min(
+      3,
+      Math.floor((roomAboveHand + gap) / (minRowHeight + gap))
     );
-    const handHeight =
-      active < 0 ? 0 : horizontal ? h : localHandHeight(dock, h, pad - 5);
-    // Keep the hand in place when an opponent is focused. Limit the
-    // opponent rows in portrait so a small phone still has a usable field.
-    const rowSpace =
-      slotWidth * (horizontal ? 0.42 : 0.52) * rows +
-      Math.max(0, rows - 1) * gap;
-    const opponentsHeight = Math.min(rowSpace, h * (horizontal ? 0.32 : 0.19));
-    const rowHeight = rows
-      ? Math.max(0, (opponentsHeight - (rows - 1) * gap) / rows)
-      : 0;
-    if (active >= 0) {
-      slots[active] = {
-        left: x,
-        top: header + h - handHeight,
-        width: dock,
-        height: handHeight,
-      };
-    }
+    const aboveHand = horizontal && (count === 0 || maxRows > 0);
+    const rowLeft = aboveHand ? handLeft : fieldLeft;
+    const rowWidth = aboveHand ? dock : fieldWidth;
+    const columns =
+      aboveHand && count
+        ? Math.ceil(count / maxRows)
+        : Math.max(1, Math.min(count, 3));
+    const rows = Math.ceil(count / columns);
+    const slotWidth = Math.max(0, (rowWidth - gap * (columns - 1)) / columns);
+    const rowLimit =
+      aboveHand && rows
+        ? (Math.min(roomAboveHand, h * 0.45) - (rows - 1) * gap) / rows
+        : h * (horizontal ? 0.11 : 0.068);
+    const rowHeight = Math.min(slotWidth * 0.38, rowLimit);
+    const opponentsHeight =
+      focus !== null
+        ? Math.min(h * 0.19, dock * 0.46)
+        : rows * rowHeight + Math.max(0, rows - 1) * gap;
+    const afterOpponents = header + (rows ? opponentsHeight + gap : 0);
     if (focus !== null) {
       slots[focus] = {
-        left: x,
+        left: rowLeft,
         top: header,
-        width: dock,
+        width: rowWidth,
         height: opponentsHeight,
       };
     } else {
@@ -151,7 +155,7 @@ export function createBoardLayout({
         const inRow = Math.min(count - row * columns, columns);
         slots[index] = {
           left:
-            opponentsLeft +
+            rowLeft +
             ((columns - inRow) / 2 + (i % columns)) * (slotWidth + gap),
           top: header + row * (rowHeight + gap),
           width: slotWidth,
@@ -159,22 +163,37 @@ export function createBoardLayout({
         };
       });
     }
-    const middleTop = header + (rows ? opponentsHeight + gap : 0);
-    const available = Math.max(1, header + h - handHeight - gap - middleTop);
-    const size = Math.min(w, available);
-    felt = horizontal
-      ? {
-          left: opponentsLeft,
-          top: middleTop,
-          width: opponentsWidth,
-          height: Math.max(1, header + h - middleTop),
-        }
-      : {
-          left: pad,
-          top: middleTop + (available - size) / 2,
-          width: w,
-          height: size,
-        };
+
+    // The hand stays put when an opponent is enlarged or a run grows.
+    let handTop = aboveHand ? afterOpponents : header;
+    if (!horizontal) {
+      const handHeight = Math.min(
+        localHandHeight(dock, h, bottomMargin),
+        Math.max(minHandHeight, h * 0.47)
+      );
+      handTop = height - pad - handHeight;
+    }
+    if (active >= 0) {
+      slots[active] = {
+        left: handLeft,
+        top: handTop,
+        width: dock,
+        height: Math.max(1, height - pad - handTop),
+      };
+    }
+    // The toolbar occupies the right side on phones. A left-side field
+    // can use the full screen height without overlapping the controls.
+    const clearHeader = isLeftHanded || solo || !isTouchDevice;
+    const top = aboveHand ? (clearHeader ? header : pad) : afterOpponents;
+    const bottom = horizontal || active < 0 ? height - pad : handTop - gap;
+    const available = Math.max(1, bottom - top);
+    const size = Math.min(fieldWidth, available);
+    felt = {
+      left: fieldLeft + (aboveHand ? (fieldWidth - size) / 2 : 0),
+      top: top + (available - size) / 2,
+      width: aboveHand ? size : fieldWidth,
+      height: size,
+    };
   }
 
   const fullSizePlayerIndices = [active, focus].filter(

@@ -30,17 +30,17 @@ const fullRunHeight = headingHeight + ratio + maxSteps * rankHeight;
 const fullHandWidth = 9.1;
 
 // Budget for a king-to-ace run before dealing, independently of the cards.
+export function handHeightForRun(width: number, grabHeight: number) {
+  const targetWidth = Math.min(width / fullHandWidth, grabHeight / rankHeight);
+  return targetWidth * (ratio + headingHeight) + maxSteps * grabHeight;
+}
+
 export function localHandHeight(
   width: number,
   available: number,
   bottomMargin: number
 ) {
-  const targetWidth = Math.min(
-    width / fullHandWidth,
-    MIN_GRAB_HEIGHT / rankHeight
-  );
-  const desired =
-    targetWidth * (ratio + headingHeight) + maxSteps * MIN_GRAB_HEIGHT;
+  const desired = handHeightForRun(width, MIN_GRAB_HEIGHT);
   // Leave enough space for the felt even on short screens.
   return Math.min(
     available * 0.53,
