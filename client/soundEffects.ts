@@ -1,6 +1,10 @@
 import type { Move } from "../shared/MoveHandler";
 import type { RoomAction } from "../shared/SocketTypes";
 import {
+  DEAL_SFX_SRC,
+  DISTRIBUTE_SFX_SRC,
+  DISTRIBUTE_2_SFX_SRC,
+  GATHER_SFX_SRC,
   MOVE_STACK_IN_HAND_SRC,
   PICK_UP_DECK_SFX_SRC,
   PLACE_CARD_2_SFX_SRC,
@@ -11,7 +15,10 @@ import {
   THREE_CARD_FLIP_2_SRC,
 } from "../shared/sfxAssets";
 
+type RoundSound = "deal" | "gather" | "distribute";
 type SoundEffect =
+  | RoundSound
+  | "distribute_2"
   | "place_card"
   | "place_card_2"
   | "place_card_3"
@@ -25,6 +32,10 @@ type PlayRoomActionSoundOptions = {
 };
 
 const SOUND_SOURCES: Record<SoundEffect, string> = {
+  deal: DEAL_SFX_SRC,
+  gather: GATHER_SFX_SRC,
+  distribute: DISTRIBUTE_SFX_SRC,
+  distribute_2: DISTRIBUTE_2_SFX_SRC,
   place_card: PLACE_CARD_SFX_SRC,
   place_card_2: PLACE_CARD_2_SFX_SRC,
   place_card_3: PLACE_CARD_3_SFX_SRC,
@@ -36,6 +47,10 @@ const SOUND_SOURCES: Record<SoundEffect, string> = {
 };
 
 const BASE_SOUND_VOLUMES: Record<SoundEffect, number> = {
+  deal: 0.44,
+  gather: 0.35,
+  distribute: 0.22,
+  distribute_2: 0.22,
   place_card: 0.58,
   place_card_2: 0.58,
   place_card_3: 0.58,
@@ -52,8 +67,10 @@ const LOCAL_PLAYER_VOLUME_MULTIPLIER = 1.25;
 const OTHER_PLAYER_VOLUME_MULTIPLIER = 0.72;
 const CENTER_PLAY_VOLUME_MULTIPLIER = 1.25;
 const SOLITAIRE_PLAY_VOLUME_MULTIPLIER = 0.5;
+const AUDIO_CLOCK_CHECK_MS = 350;
 export const DEFAULT_SOUND_EFFECT_VOLUME_PERCENT = 0;
 let audioContext: AudioContext | null = null;
+let audioClockCheck: number | undefined;
 let soundEffectVolumeMultiplier = DEFAULT_SOUND_EFFECT_VOLUME_PERCENT / 100;
 let didRegisterAudioUnlockListeners = false;
 let didRegisterAudioLifecycleListeners = false;
@@ -84,6 +101,32 @@ export function preloadSoundEffects(): void {
       preloadDecodedSoundEffects();
     }
   });
+}
+
+const DISTRIBUTION_INTERVAL_MS = 105;
+let lastDistributionAt = -Infinity;
+let nextDistribution: "distribute" | "distribute_2" = "distribute";
+
+export function playRoundSound(cue: RoundSound): void {
+  if (typeof window === "undefined" || soundEffectVolumeMultiplier <= 0) {
+    return;
+  }
+
+  let soundEffect: SoundEffect = cue;
+  if (cue === "distribute") {
+    // Cards arrive as little as 50 ms apart. Sound a small group together.
+    const now = window.performance.now();
+    if (now - lastDistributionAt < DISTRIBUTION_INTERVAL_MS) {
+      return;
+    }
+    lastDistributionAt = now;
+    soundEffect = nextDistribution;
+    nextDistribution =
+      soundEffect === "distribute" ? "distribute_2" : "distribute";
+  }
+
+  const volume = BASE_SOUND_VOLUMES[soundEffect] * soundEffectVolumeMultiplier;
+  playSoundEffect(soundEffect, { playbackRate: 1, volume });
 }
 
 export function playRoomActionSound(
@@ -332,7 +375,8 @@ function registerAudioUnlockListeners(): void {
   }
 
   didRegisterAudioUnlockListeners = true;
-  const options = { passive: true };
+  // Capture releases before the board's drag handlers can stop propagation.
+  const options = { passive: true, capture: true };
   AUDIO_UNLOCK_EVENTS.forEach((eventName) => {
     window.addEventListener(eventName, unlockAudioPlayback, options);
   });
@@ -340,7 +384,9 @@ function registerAudioUnlockListeners(): void {
 
 const AUDIO_UNLOCK_EVENTS = [
   "pointerdown",
+  "pointerup",
   "touchstart",
+  "touchend",
   "mousedown",
   "keydown",
 ] as const;
@@ -362,8 +408,9 @@ function unlockAudioPlayback(): void {
   }
 
   void resumeAudioContext(context).then(() => {
-    if (isAudioContextRunning(context)) {
+    if (canRecoverAudio(context) && isAudioContextRunning(context)) {
       preloadDecodedSoundEffects();
+      checkAudioClock(context);
     }
   });
 }
@@ -375,7 +422,7 @@ function removeAudioUnlockListeners(): void {
 
   didRegisterAudioUnlockListeners = false;
   AUDIO_UNLOCK_EVENTS.forEach((eventName) => {
-    window.removeEventListener(eventName, unlockAudioPlayback);
+    window.removeEventListener(eventName, unlockAudioPlayback, true);
   });
 }
 
@@ -417,15 +464,44 @@ function handleAudioResumeOpportunity(): void {
   }
 
   if (isAudioContextRunning(audioContext)) {
+    checkAudioClock(audioContext);
     return;
   }
 
   registerAudioUnlockListeners();
-  void resumeAudioContext(audioContext).then(() => {
-    if (audioContext && isAudioContextRunning(audioContext)) {
-      preloadDecodedSoundEffects();
+  unlockAudioPlayback();
+}
+
+function canRecoverAudio(context: AudioContext): boolean {
+  return (
+    context === audioContext &&
+    soundEffectVolumeMultiplier > 0 &&
+    !isDocumentHidden()
+  );
+}
+
+function checkAudioClock(context: AudioContext): void {
+  // iOS Safari can report "running" with a frozen clock after backgrounding.
+  // Check once per return, coalescing visibilitychange, pageshow and focus.
+  // https://bugs.webkit.org/show_bug.cgi?id=263627#c3
+  window.clearTimeout(audioClockCheck);
+  const initialTime = context.currentTime;
+  audioClockCheck = window.setTimeout(() => {
+    if (
+      !canRecoverAudio(context) ||
+      !isAudioContextRunning(context) ||
+      context.currentTime !== initialTime
+    ) {
+      return;
     }
-  });
+
+    // resume() alone does nothing while the context claims to be running.
+    void context.suspend().then(() => {
+      if (canRecoverAudio(context)) {
+        return resumeAudioContext(context);
+      }
+    }).catch(ignoreAudioLoadError);
+  }, AUDIO_CLOCK_CHECK_MS);
 }
 
 function resumeAudioContext(context: AudioContext): Promise<void> {
