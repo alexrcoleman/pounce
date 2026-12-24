@@ -25,6 +25,7 @@ import {
   useBoardLayout,
 } from "./BoardLayout";
 import type { CardLocation, CardScreenGeometry } from "./cardGeometry";
+import { playRoundSound } from "./soundEffects";
 import useIsomorphicLayoutEffect from "./useIsomorphicLayoutEffect";
 import styles from "./RoundEndSequence.module.css";
 
@@ -65,6 +66,7 @@ type RoundEndOverlayState = {
 };
 
 type RoundEndTallyView = {
+  centerCardsTallied: number;
   color: string;
   name: string;
   playerIndex: number;
@@ -349,6 +351,30 @@ export function RoundEndSequenceProvider({
     };
   }, [elapsedMs, isAnimating, plan, shouldRunAnimation]);
 
+  const isGathering =
+    value.overlay?.phase === "gatherCenter" &&
+    plan?.playerPlans.some((player) => player.centerCardKeys.length > 0);
+  useEffect(() => {
+    if (isGathering) {
+      playRoundSound("gather");
+    }
+  }, [isGathering]);
+
+  // Group arrivals in the same frame. A slow frame can skip straight to
+  // the final scores, where any remaining cards are tallied without motion.
+  const distributedCards =
+    value.overlay?.phase === "sortCenter"
+      ? value.overlay.tallies.reduce(
+          (total, tally) => total + tally.centerCardsTallied,
+          0
+        )
+      : 0;
+  useEffect(() => {
+    if (distributedCards > 0) {
+      playRoundSound("distribute");
+    }
+  }, [distributedCards]);
+
   return (
     <RoundEndSequenceContext.Provider value={value}>
       {children}
@@ -616,6 +642,7 @@ function getTallyViews(
         : centerCardsTallied - pounceCardsTallied * 2;
 
     return {
+      centerCardsTallied,
       color: playerPlan.color,
       name: playerPlan.name,
       playerIndex: playerPlan.playerIndex,
