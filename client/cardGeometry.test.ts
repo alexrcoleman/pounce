@@ -10,6 +10,21 @@ import {
   nearestRotation,
 } from "./cardGeometry";
 
+import {
+  CARD_HEIGHT,
+  CARD_WIDTH,
+  FIELD_STACK_CARD_GAP,
+} from "../shared/CardLocations";
+import {
+  MIN_GRAB_HEIGHT,
+  fieldPoint,
+  fieldPosition,
+  stackGeometry,
+  type Field,
+  type Rect,
+} from "./cardLayout";
+import { createBoardLayout } from "./tableLayout";
+
 const source = { centerX: 10, centerY: 20 };
 const destination = { centerX: 310, centerY: 420 };
 const remaining = (centerX: number, centerY: number) =>
@@ -86,3 +101,126 @@ assert.ok(Math.abs(motion.x - 40) < 1e-6 && Math.abs(motion.y + 30) < 1e-6);
 assert.equal(motion.turn, 10, "take the short arc back to the hand");
 assert.equal(motion.duration, 222);
 assert.equal(getCardReturnMotion(1000, 0, 0, home)?.duration, 340);
+
+const epsilon = 0.00001;
+const close = (a: number, b: number) =>
+  assert.ok(Math.abs(a - b) < epsilon, `${a} ≠ ${b}`);
+function assertSeparate(a: Rect, b: Rect) {
+  assert.ok(
+    a.left + a.width <= b.left + epsilon ||
+      b.left + b.width <= a.left + epsilon ||
+      a.top + a.height <= b.top + epsilon ||
+      b.top + b.height <= a.top + epsilon,
+    `Overlapping rectangles ${JSON.stringify([a, b])}`
+  );
+}
+
+// The board supplies positions and rotations. Even at the extremes of
+// that range the full diagonal and the offsets of a suit fit on the felt.
+function checkFieldEdges(field: Field) {
+  const radius = Math.hypot(field.cardWidth, field.cardHeight) / 2;
+  const [left, top] = fieldPoint(field, [0, 0]);
+  const [right, bottom] = fieldPoint(field, [1, 1]);
+  assert.ok(left + field.cardWidth / 2 - radius >= field.left);
+  assert.ok(top + field.cardHeight / 2 - radius >= field.top);
+  assert.ok(right + field.cardWidth / 2 + radius <= field.left + field.width);
+  assert.ok(
+    bottom +
+      field.cardHeight / 2 +
+      radius +
+      12 * FIELD_STACK_CARD_GAP * field.scale <=
+      field.top + field.height
+  );
+}
+
+const screens = [
+  [320, 568],
+  [375, 667],
+  [390, 844],
+  [568, 320],
+  [844, 390],
+  [1024, 768],
+  [900, 520],
+  [1366, 768],
+  [1440, 900],
+  [2560, 1080],
+];
+for (const [width, height] of screens) {
+  for (const zoom of [0.5, 1, 2]) {
+    for (const playerCount of [2, 3, 4, 5, 6]) {
+      const activePlayerIndex = playerCount - 1;
+      const options = {
+        viewport: { width, height },
+        playerCount,
+        activePlayerIndex,
+        isTouchDevice: width < 900,
+        zoom,
+        focusedPlayerIndex: null,
+      };
+      const layout = createBoardLayout({ ...options, isLeftHanded: false });
+      const { field, hands } = layout;
+      const active = hands[activePlayerIndex];
+      if (layout.mode === "compact") {
+        assert.ok(field.top + field.height < active.top);
+        close(active.left + active.width / 2, field.left + field.width / 2);
+      }
+      if (layout.mode === "standard") {
+        close(field.width, field.height);
+        assert.ok(active.left + active.width < field.left);
+        assert.ok(active.top + active.height < hands[0].top);
+        const run = stackGeometry(active, 13);
+        assert.ok(run.top + run.height < hands[0].top);
+      }
+      for (let i = 0; i < hands.length; i++) {
+        const hand = hands[i];
+        assert.ok(hand.cardWidth > 0);
+        close(hand.cardHeight / hand.cardWidth, CARD_HEIGHT / CARD_WIDTH);
+        assert.ok(hand.columns[0] >= hand.left);
+        assert.ok(hand.columns[6] + hand.cardWidth <= hand.left + hand.width);
+        assert.ok(hand.pounceTop > hand.workTop);
+        assert.ok(hand.pounceTop + hand.cardHeight < hand.top + hand.height);
+        for (let length = 0; length <= 13; length++) {
+          const stack = stackGeometry(hand, length);
+          close(stack.top, hand.workTop);
+          if (i === activePlayerIndex) {
+            assert.ok(stack.top + stack.height <= height - 4);
+            const minimum = Math.min(
+              hand.cardHeight,
+              MIN_GRAB_HEIGHT,
+              hand.spread / Math.max(1, length - 1)
+            );
+            assert.ok(
+              stack.gap >= minimum,
+              "leave each covered card grabbable"
+            );
+            if (zoom === 1 && (width === 1440 || width === 390)) {
+              assert.ok(stack.gap >= 24 - epsilon);
+            }
+          } else {
+            assert.ok(stack.top + stack.height < hand.top + hand.height);
+          }
+        }
+        assertSeparate(hand, field);
+        for (const other of hands.slice(i + 1)) assertSeparate(hand, other);
+      }
+      close(field.cardHeight / field.cardWidth, CARD_HEIGHT / CARD_WIDTH);
+      const [x, y] = fieldPoint(field, [0.35, 0.83]);
+      const [u, v] = fieldPosition(field, x - field.left, y - field.top);
+      close(u, 0.35);
+      close(v, 0.83);
+      checkFieldEdges(field);
+      if (playerCount === 6 && layout.mode === "compact") {
+        const focused = createBoardLayout({
+          ...options,
+          isLeftHanded: false,
+          focusedPlayerIndex: 1,
+        });
+        assert.deepEqual(focused.fullSizePlayerIndices, [activePlayerIndex, 1]);
+        assert.equal(focused.hands[0].scale, 0);
+        assert.deepEqual(focused.hands[activePlayerIndex], active);
+        assertSeparate(focused.field, focused.hands[1]);
+        checkFieldEdges(focused.field);
+      }
+    }
+  }
+}
