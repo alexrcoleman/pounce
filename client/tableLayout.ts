@@ -1,5 +1,6 @@
 import {
-  compactRunHeight,
+  COMPACT_HAND_WIDTH,
+  compactHandMetrics,
   fieldGeometry,
   handGeometry,
   localHandHeight,
@@ -59,6 +60,8 @@ export function createBoardLayout({
   const header = solo ? 94 : mode === "standard" ? 72 : 56;
 
   let playBottom = height - 5;
+  let compactHand: ReturnType<typeof compactHandMetrics> | undefined;
+  let compactSpan: number | undefined;
   if (mode === "standard") {
     // Keep the player's hand above the opponents, beside the square field.
     const pad = Math.min(32, width * 0.022);
@@ -102,11 +105,14 @@ export function createBoardLayout({
     }
   } else {
     const pad = 12;
-    const gap = 8;
     const horizontal = mode === "touchLandscape";
+    const gap = horizontal ? 4 : 6;
+    // Short landscape screens use the compact floating toolbar.
+    const rowTop = horizontal && height < 520 && !solo ? 48 : header;
     const w = Math.max(1, width - 2 * pad);
-    const h = Math.max(1, height - header - pad);
-    const dock = horizontal ? Math.min(w / 2, 528) : w;
+    const h = Math.max(1, height - rowTop - pad);
+    const dock = horizontal ? Math.min(width / 2, COMPACT_HAND_WIDTH) : w;
+    compactSpan = Math.min(width, height) - 2 * pad;
     const handLeft = horizontal && !isLeftHanded ? width - pad - dock : pad;
     const fieldLeft = horizontal && isLeftHanded ? pad + dock + gap : pad;
     const fieldWidth = horizontal ? w - dock - gap : w;
@@ -114,7 +120,13 @@ export function createBoardLayout({
     // In landscape, put opponents above our hand whenever a full run
     // leaves room for a row. Short phones use the field column instead.
     const bottomMargin = playBottom - (height - pad);
-    const minHandHeight = compactRunHeight(dock, horizontal) - bottomMargin;
+    // Leave the field and opponents room even in a short split-screen window.
+    compactHand = compactHandMetrics(
+      dock,
+      horizontal,
+      (horizontal ? h : 0.6 * h) + bottomMargin
+    );
+    const minHandHeight = compactHand.minHeight - bottomMargin;
     const roomAboveHand = h - minHandHeight - gap;
     const minRowHeight = 30;
     const maxRows = Math.min(
@@ -158,11 +170,11 @@ export function createBoardLayout({
     const gridHeight = rows * rowHeight + rowGaps;
     const opponentsHeight =
       focus !== null ? Math.min(h * 0.19, dock * 0.46) : gridHeight;
-    const afterOpponents = header + (rows ? opponentsHeight + gap : 0);
+    const afterOpponents = rowTop + (rows ? opponentsHeight + gap : 0);
     if (focus !== null) {
       slots[focus] = {
         left: rowLeft,
-        top: header,
+        top: rowTop,
         width: rowWidth,
         height: opponentsHeight,
       };
@@ -174,7 +186,7 @@ export function createBoardLayout({
           left:
             rowLeft +
             ((columns - inRow) / 2 + (i % columns)) * (slotWidth + gap),
-          top: header + row * (rowHeight + gap),
+          top: rowTop + row * (rowHeight + gap),
           width: slotWidth,
           height: rowHeight,
         };
@@ -182,12 +194,12 @@ export function createBoardLayout({
     }
 
     // The hand stays put when an opponent is enlarged or a run grows.
-    let handTop = aboveHand ? afterOpponents : header;
+    let handTop = aboveHand ? afterOpponents : rowTop;
     if (!horizontal) {
       const remaining = roomOutsideSquare - (rows ? gridHeight + gap : 0);
-      const handHeight = Math.min(
-        localHandHeight(dock, h, bottomMargin),
-        Math.max(minHandHeight, remaining)
+      const handHeight = Math.max(
+        minHandHeight,
+        Math.min(localHandHeight(dock, h, bottomMargin), remaining)
       );
       handTop = height - pad - handHeight;
     }
@@ -222,7 +234,8 @@ export function createBoardLayout({
       rect,
       fullSizePlayerIndices.includes(i),
       zoom,
-      i === active ? playBottom : undefined
+      i === active ? playBottom : undefined,
+      i === active ? compactHand : undefined
     )
   );
   return {
@@ -230,7 +243,7 @@ export function createBoardLayout({
     mode,
     fullSizePlayerIndices,
     focusedPlayerIndex: focus,
-    field: fieldGeometry(felt, zoom),
+    field: fieldGeometry(felt, zoom, compactSpan),
     hands,
   };
 }
