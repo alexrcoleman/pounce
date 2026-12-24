@@ -1,4 +1,11 @@
-import { BoardState, CursorState, isGameOver } from "../shared/GameUtils";
+import {
+  BoardState,
+  CardState,
+  CursorState,
+  getCursorItemCards,
+  isGameOver,
+} from "../shared/GameUtils";
+import { cardEquals } from "../shared/CardUtils";
 import { DEFAULT_AI_LEVEL } from "../shared/AIDifficulty";
 import type { AICenterScan } from "../shared/AICenterAttention";
 import { makeAutoObservable } from "mobx";
@@ -76,6 +83,21 @@ export default class SocketState {
   }
   get board(): BoardState | null {
     return this.clientsideMutableBoard;
+  }
+
+  // A move and the cursor release arrive separately. Both the source card
+  // and the preview must stop treating a card as held the moment it lands.
+  get remoteCursorCards(): CardState[][] {
+    const board = this.board;
+    const activePlayer = this.getActivePlayerIndex();
+    return this.hands.map((hand, index) => {
+      if (!board || index === activePlayer || !hand.location) return [];
+      // Center piles run from ace up, so the rank gives us the exact slot
+      // even if a later play has already covered this one.
+      return getCursorItemCards(hand).filter(
+        (card) => !board.piles.some((pile) => cardEquals(pile[card.value - 1], card))
+      );
+    });
   }
 
   get canSubscribeToAIScanRays(): boolean {

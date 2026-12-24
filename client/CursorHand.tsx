@@ -1,107 +1,100 @@
 import { DragGhost } from "./DragGhost";
-import { getCardKey } from "./cardGeometry";
+import {
+  getCardKey,
+  getOpponentDropResult,
+  type CardScreenGeometry,
+} from "./cardGeometry";
+import { useClientContext } from "./ClientContext";
 import { CARD_HEIGHT } from "../shared/CardLocations";
 import { CardState } from "../shared/GameUtils";
 import styles from "./CursorHand.module.css";
 import { observer } from "mobx-react-lite";
-import { useEffect, useRef, useState } from "react";
-import type { CSSProperties } from "react";
+import { useRef, type CSSProperties } from "react";
+import useIsomorphicLayoutEffect from "./useIsomorphicLayoutEffect";
 
 type Props = {
   x: number;
   y: number;
   color: string;
-  playerName: string;
   cards: CardState[];
+  source?: CardScreenGeometry;
   previewPile: number | null;
   scale?: number;
 };
 
-const ITEM_APPEAR_DELAY_MS = 160;
-const ITEM_APPEAR_MOVE_THRESHOLD_PX = 8;
 const STACK_CARD_GAP = 18;
+
+function cursorTransform(x: number, y: number, scale: number) {
+  return `translate(${x}px, ${y}px) scale(${scale})`;
+}
 
 export default observer(function CursorHand({
   x,
   y,
   color,
-  playerName,
   cards,
+  source,
   previewPile,
   scale = 1,
 }: Props) {
-  const [visibleCards, setVisibleCards] = useState(cards);
-  const previousRef = useRef({
-    cardKey: getCursorCardsKey(cards),
-    x,
-    y,
-  });
-  const updateVersionRef = useRef(0);
+  const { state, settings } = useClientContext();
+  const blocked =
+    settings.useAnimations &&
+    cards.length === 1 &&
+    getOpponentDropResult(state, cards[0], previewPile) === "lost";
+  const cursor = useRef<HTMLDivElement>(null);
+  const heldKey = useRef<string | null>(null);
+  const key = cards.length === 1 ? getCardKey(cards[0]) : null;
 
-  useEffect(() => {
-    const updateVersion = ++updateVersionRef.current;
-    const previous = previousRef.current;
-    const cardKey = getCursorCardsKey(cards);
-    const movedDistance = Math.hypot(x - previous.x, y - previous.y);
-    let timeout: ReturnType<typeof setTimeout> | undefined;
+  useIsomorphicLayoutEffect(() => {
+    const previous = heldKey.current;
+    heldKey.current = key;
+    const node = cursor.current;
+    if (!node || !source || key === previous) return;
 
-    if (cards.length === 0) {
-      setVisibleCards([]);
-    } else if (
-      previous.cardKey == null &&
-      movedDistance >= ITEM_APPEAR_MOVE_THRESHOLD_PX
-    ) {
-      setVisibleCards([]);
-      timeout = setTimeout(() => {
-        if (updateVersionRef.current === updateVersion) {
-          setVisibleCards(cards);
-        }
-      }, ITEM_APPEAR_DELAY_MS);
-    } else {
-      setVisibleCards(cards);
-    }
-
-    previousRef.current = { cardKey, x, y };
-    return () => {
-      if (timeout) {
-        clearTimeout(timeout);
-      }
-    };
-  }, [cards, x, y]);
+    // The cursor can still be returning from the previous play, or the
+    // pickup and target can arrive together. Start at the card itself.
+    const destination = node.style.transform;
+    node.style.transition = "none";
+    node.style.transform = cursorTransform(
+      source.centerX,
+      source.centerY,
+      source.layoutScale
+    );
+    // Commit the start transform before restoring the cursor's CSS transition.
+    void getComputedStyle(node).transform;
+    node.style.transition = "";
+    node.style.transform = destination;
+  }, [key, source]);
 
   return (
     <div
+      ref={cursor}
       className={styles.root}
       style={{
-        transform: `translate(${x}px, ${y}px) scale(${scale})`,
-        color: color,
+        transform: cursorTransform(x, y, scale),
+        color,
       }}
     >
       <div className={styles.cursor}>➤</div>
-      <span
-        aria-hidden="true"
-        className={styles.name}
-        data-carrying={visibleCards.length === 1 && previewPile != null}
-      >
-        <span>{playerName}</span>
-      </span>
-      {visibleCards.length > 0 && (
+      {cards.length > 0 && (
         <div
           className={styles.cardStack}
+          data-blocked={blocked}
           style={
             {
               "--cursor-stack-height": `${
-                CARD_HEIGHT + (visibleCards.length - 1) * STACK_CARD_GAP
+                CARD_HEIGHT + (cards.length - 1) * STACK_CARD_GAP
               }px`,
             } as CSSProperties
           }
         >
-          {visibleCards.map((visibleCard, index) => (
+          {cards.map((card, index) => (
             <DragGhost
-              card={visibleCard}
-              previewPile={visibleCards.length === 1 ? previewPile : null}
+              card={card}
+              previewPile={cards.length === 1 ? previewPile : null}
               className={styles.card}
-              key={getCardKey(visibleCard)}
+              key={getCardKey(card)}
               style={
                 {
                   "--cursor-card-top": `${index * STACK_CARD_GAP}px`,
@@ -114,7 +107,3 @@ export default observer(function CursorHand({
     </div>
   );
 });
-
-function getCursorCardsKey(cards: CardState[]) {
-  return cards.length > 0 ? cards.map(getCardKey).join("|") : null;
-}

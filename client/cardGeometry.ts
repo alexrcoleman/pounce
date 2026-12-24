@@ -52,6 +52,26 @@ export function isFieldCardConfirmed(
   return placed != null && getCardKey(placed) === key;
 }
 
+// A hand release is separate from the board action. Check the exact slot
+// in the targeted pile, even if the next rank has already covered it.
+export function getOpponentDropResult(
+  state: Pick<SocketState, "board" | "serverBoard">,
+  card: CardState,
+  pile: number | null
+): "lost" | "pending" | "none" {
+  if (pile == null) return "none";
+  const taken = (board: BoardState | null) => {
+    const placed = board?.piles[pile]?.[card.value - 1];
+    return (
+      placed?.value === card.value &&
+      placed.suit === card.suit &&
+      placed.player !== card.player
+    );
+  };
+  if (taken(state.serverBoard)) return "lost";
+  return taken(state.board) ? "pending" : "none";
+}
+
 // Measure in screen pixels, since player cards, cursor previews and center
 // piles can all have different scales. Ignore rounding and small pile offsets.
 export function getRemainingDragFraction(
@@ -70,9 +90,12 @@ export function getRemainingDragFraction(
   return remaining >= full - 1 ? 1 : remaining / full;
 }
 
-// Use an equivalent starting angle close to the destination, even across 0°.
+// Opposite ends of a playing card fit the same pile. Choose the nearest
+// half-turn equivalent when a card lands or returns to its source.
 export function nearestRotation(degrees: number, near: number): number {
-  return degrees + 360 * Math.round((near - degrees) / 360);
+  // At a 90° tie, keep the target angle so +45° to -45° stays in range.
+  if (Math.abs(near - degrees) <= 90) return degrees;
+  return degrees + 180 * Math.round((near - degrees) / 180);
 }
 
 // Animate the face relative to its home slot so the slot remains available
@@ -108,6 +131,7 @@ export function getLandingDurationMs(
   return Math.max(travelMs, Math.round(120 + Math.abs(turnDegrees)));
 }
 
+const MAX_FIELD_ROTATION_DEGREES = 45;
 const FIELD_CARD_JITTER_DEGREES = 8;
 
 export function getPosition(
@@ -162,12 +186,15 @@ export function getCardLayoutArea(
 
 export function getFieldCardRotationDegrees(
   board: BoardState,
-  card: CardState,
+  card: CardState | undefined,
   stackIndex: number
 ) {
-  return (
-    board.pileLocs[stackIndex][2] * 360 +
-    getCardJitter(card) * FIELD_CARD_JITTER_DEGREES
+  const pileAngle =
+    (board.pileLocs[stackIndex][2] * 2 - 1) * MAX_FIELD_ROTATION_DEGREES;
+  const jitter = card ? getCardJitter(card) * FIELD_CARD_JITTER_DEGREES : 0;
+  return Math.max(
+    -MAX_FIELD_ROTATION_DEGREES,
+    Math.min(MAX_FIELD_ROTATION_DEGREES, pileAngle + jitter)
   );
 }
 

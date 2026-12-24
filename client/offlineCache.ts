@@ -9,7 +9,7 @@ export async function cacheOfflineAssets() {
     return;
   }
   const cache = await caches.open(OFFLINE_CACHE_NAME);
-  const urls = new Set<string>([...OFFLINE_PAGES, ...STATIC_ASSETS]);
+  const urls = new Set(STATIC_ASSETS);
 
   await Promise.all(
     OFFLINE_PAGES.map(async (page) => {
@@ -27,10 +27,19 @@ export async function cacheOfflineAssets() {
     })
   );
 
+  // Links between the pages can add the HTML we just cached.
+  OFFLINE_PAGES.forEach((page) => urls.delete(page));
   await Promise.all(
     Array.from(urls).map(async (url) => {
       try {
-        const response = await fetch(url, { cache: "reload" });
+        const immutable = url.startsWith("/_next/static/");
+        if (immutable && (await cache.match(url))) {
+          return;
+        }
+        // Let the HTTP cache satisfy assets already prefetched by Next.
+        const response = await fetch(url, {
+          cache: immutable ? "default" : "reload",
+        });
         if (response.ok) {
           await cache.put(url, response);
         }

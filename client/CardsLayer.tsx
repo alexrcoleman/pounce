@@ -3,11 +3,7 @@ import Card from "./Card";
 import { getCardKey } from "./cardGeometry";
 import { useCallback } from "react";
 import { Move } from "../shared/MoveHandler";
-import {
-  CardState,
-  CursorState,
-  getCursorItemCards,
-} from "../shared/GameUtils";
+import { CardState } from "../shared/GameUtils";
 import { useClientContext } from "./ClientContext";
 
 export default observer(function CardsLayer({
@@ -37,9 +33,8 @@ export default observer(function CardsLayer({
     onBlockedMove?.();
   }, [onBlockedMove]);
   const activePlayerIndex = state.getActivePlayerIndex();
-  const remoteDraggedCardKeys = getRemoteDraggedCardKeys(
-    state.hands,
-    activePlayerIndex
+  const remoteDraggedCardKeys = new Set(
+    state.remoteCursorCards.flat().map(getCardKey)
   );
   const hintCardKey = hintCard ? getCardKey(hintCard) : null;
 
@@ -59,9 +54,6 @@ export default observer(function CardsLayer({
             })}
             isHandTarget={canInteract}
             isHinted={hintCardKey === getCardKey(card)}
-            isRemoteCursorDragged={remoteDraggedCardKeys.has(
-              getCardKey(card)
-            )}
           />
         );
       })
@@ -179,20 +171,6 @@ export default observer(function CardsLayer({
 
   return <>{cards}</>;
 });
-
-function getRemoteDraggedCardKeys(
-  hands: CursorState[],
-  activePlayerIndex: number
-) {
-  const keys = new Set<string>();
-  hands.forEach((hand, index) => {
-    if (index === activePlayerIndex) {
-      return;
-    }
-    getCursorItemCards(hand).forEach((card) => keys.add(getCardKey(card)));
-  });
-  return keys;
-}
 
 const memo: Record<string, unknown> = {};
 export function stableObject<T>(obj: T) {
