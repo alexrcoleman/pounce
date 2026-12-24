@@ -8,8 +8,86 @@ import type { Move } from "../shared/MoveHandler";
 import type { RoomAction } from "../shared/SocketTypes";
 import deepClone from "../shared/deepClone";
 import SocketState from "./SocketState";
+import { getOpponentDropResult } from "./cardGeometry";
 
 const cycleMove: Move = { type: "cycle" };
+
+{
+  const { board, settings } = createRoomState(2);
+  const ace: CardState = { player: 0, suit: "diamonds", value: 1 };
+  const two: CardState = { player: 1, suit: "diamonds", value: 2 };
+  board.players[0].socketId = "socket";
+  board.players[0].pounceDeck = createDeck(1, 7);
+  board.players[1].pounceDeck = [{ ...two, value: 3 }, two];
+  board.isActive = true;
+  board.isDealt = true;
+  board.piles[0] = [ace];
+  board.piles[1] = [{ ...ace, player: 1 }, { ...two, player: 0 }];
+  const state = createConnectedState(board, settings);
+  const holding = { location: ace, item: two, items: [two] };
+  state.updateHands([{}, { location: two }]);
+  assert.deepEqual(state.remoteCursorCards[1], []);
+  state.updateHandDelta({ playerIndex: 1, version: 1, hand: holding });
+  assert.deepEqual(state.remoteCursorCards[1], [two], "ignore another player's two");
+  const result = state.onRoomAction({
+    type: "move",
+    actionId: "opponent",
+    playerIndex: 1,
+    move: { type: "c2c", source: { type: "pounce" }, dest: 0 },
+    time: 1000,
+    revision: 1,
+  });
+  assert.equal(result, "applied");
+  assert.deepEqual(state.hands[1].item, two, "the release is still in flight");
+  assert.deepEqual(state.remoteCursorCards[1], [], "the two has landed");
+  state.updateHandDelta({ playerIndex: 1, version: 2, hand: { location: ace } });
+  assert.deepEqual(state.remoteCursorCards[1], []);
+}
+
+// An opponent may release before our optimistic center play resolves.
+for (const winner of [0, 1]) {
+  const { board, settings } = createRoomState(2);
+  const ace: CardState = { player: 0, value: 1, suit: "hearts" };
+  const other: CardState = { player: 1, value: 2, suit: "hearts" };
+  board.players[0].socketId = "socket";
+  board.players.forEach((player, index) => {
+    player.flippedDeck = [{ ...other, player: index }];
+    player.pounceDeck = [{ ...other, player: index, value: 3 }];
+  });
+  board.isActive = true;
+  board.isDealt = true;
+  board.piles[0] = [ace];
+  const state = createConnectedState(board, settings);
+  const move: Move = { type: "c2c", source: { type: "deck" }, dest: 0 };
+  const result = () => getOpponentDropResult(state, other, 0);
+  assert.equal(result(), "none", "an empty slot cannot force a return");
+  const action = state.createOptimisticMove(move);
+  assert.equal(result(), "pending", "wait before returning a possible winner");
+  assert.equal(getOpponentDropResult(state, other, null), "none");
+  assert.equal(getOpponentDropResult(state, other, 1), "none");
+  assert.equal(getOpponentDropResult(state, { ...other, suit: "clubs" }, 0), "none");
+
+  assert.equal(state.onRoomAction({
+    type: "move",
+    actionId: winner === 0 ? action.actionId : "opponent",
+    playerIndex: winner,
+    move,
+    time: 1000,
+    revision: 1,
+  }), "applied");
+  const expected = winner === 0 ? "lost" : "none";
+  assert.equal(result(), expected);
+
+  assert.equal(state.onRoomAction({
+    type: "move",
+    actionId: "cover",
+    playerIndex: winner,
+    move: { type: "c2c", source: { type: "pounce" }, dest: 0 },
+    time: 1100,
+    revision: 2,
+  }), "applied");
+  assert.equal(result(), expected, "the next rank must not change who won");
+}
 
 for (const firstSeat of [0, 1]) {
   const room = createRoomState(2);
