@@ -115,8 +115,22 @@ function assertSeparate(a: Rect, b: Rect) {
   );
 }
 
-// The board supplies positions and rotations. Even at the extremes of
-// that range the full diagonal and the offsets of a suit fit on the felt.
+// Mobile uses the original 500-unit pile range, including its edge overlap.
+function checkPhoneField(field: Field) {
+  const scale = field.width / 577;
+  close(field.cardWidth, 60.5 * scale);
+  close(field.cardHeight, 84.7 * scale);
+  for (const [u, v] of [[0, 0], [0.12, 0.78], [1, 1]]) {
+    const [x, y] = fieldPoint(field, [u, v]);
+    close(x - field.left, u * 500 * scale);
+    close(y - field.top, v * 500 * scale);
+    const [a, b] = fieldPosition(field, x - field.left, y - field.top);
+    close(a, u);
+    close(b, v);
+  }
+}
+
+// The desktop field leaves the entire card diagonal on the felt.
 function checkFieldEdges(field: Field) {
   const radius = Math.hypot(field.cardWidth, field.cardHeight) / 2;
   const [left, top] = fieldPoint(field, [0, 0]);
@@ -153,7 +167,7 @@ for (const playerCount of [2, 3, 4, 5, 6]) {
   close(portrait.field.left, 12);
   // Restore the original handheld card widths, regardless of player count.
   close(portrait.hands[0].cardWidth, 50.325);
-  assert.ok(portrait.field.cardWidth >= 43);
+  checkPhoneField(portrait.field);
   assert.ok(portrait.field.top >= 140);
   assert.ok(portrait.hands[0].top >= 515);
   close(stackGeometry(portrait.hands[0], 9).gap, MIN_GRAB_HEIGHT);
@@ -167,6 +181,35 @@ for (const playerCount of [2, 3, 4, 5, 6]) {
     assert.ok(first.cardWidth >= 17);
     assert.ok(third.top > first.top + first.height);
     close(third.left + third.width / 2, 195);
+    for (let longestRun = 1; longestRun <= 13; longestRun++) {
+      const layout = createBoardLayout({
+        ...phone,
+        viewport: portrait.viewport,
+        longestRun,
+      });
+      const hand = layout.hands[0];
+      assert.deepEqual(layout.field, portrait.field);
+      assert.deepEqual(layout.hands.slice(1), portrait.hands.slice(1));
+      if (longestRun <= 8) close(hand.top, portrait.hands[0].top + 24);
+      const run = stackGeometry(hand, longestRun);
+      close(run.top, stackGeometry(hand, 1).top);
+      assert.ok(run.gap >= (longestRun <= 9 ? 24 : 17) - epsilon);
+      assert.ok(run.top + run.height <= 839 + epsilon);
+    }
+    // Original shared square for the same four-player deal at shorter heights.
+    for (const [width, height, size] of [
+      [390, 780, 349.98079],
+      [390, 720, 317.42444],
+      [375, 667, 288.7287],
+    ]) {
+      const { field } = createBoardLayout({
+        ...phone,
+        viewport: { width, height },
+        longestRun: 5,
+      });
+      assert.ok(Math.abs(field.width - size) < 0.01);
+      checkPhoneField(field);
+    }
   }
 
   for (const isLeftHanded of [false, true]) {
@@ -177,11 +220,13 @@ for (const playerCount of [2, 3, 4, 5, 6]) {
     });
     close(field.width, field.height);
     close(hands[0].cardWidth, 58.025);
-    close(field.cardWidth, portrait.field.cardWidth);
+    checkPhoneField(field);
     if (isLeftHanded) {
       assert.ok(field.top >= 56, "leave space for the toolbar");
       assert.ok(field.left > hands[0].left + hands[0].width);
     } else {
+      close(field.left, 22);
+      close(field.top, 12);
       close(field.height, 366);
       assert.ok(field.left + field.width < hands[0].left);
     }
@@ -199,7 +244,7 @@ for (const playerCount of [2, 3, 4, 5, 6]) {
     viewport: { width: 375, height: 667 },
   });
   assert.ok(short.field.width < 351);
-  assert.ok(short.field.cardWidth >= 35);
+  checkPhoneField(short.field);
   assert.ok(short.hands[0].cardWidth >= 48);
   for (const { hands } of [portrait, short]) {
     const { cardWidth, columns } = hands[0];
@@ -307,7 +352,8 @@ for (const [width, height] of screens) {
       const [u, v] = fieldPosition(field, x - field.left, y - field.top);
       close(u, 0.35);
       close(v, 0.83);
-      checkFieldEdges(field);
+      if (layout.mode === "standard") checkFieldEdges(field);
+      else checkPhoneField(field);
       if (playerCount === 6 && layout.mode === "compact") {
         const focused = createBoardLayout({
           ...options,
@@ -319,7 +365,7 @@ for (const [width, height] of screens) {
         assert.deepEqual(focused.hands[activePlayerIndex], active);
         close(focused.field.width, focused.field.height);
         assertSeparate(focused.field, focused.hands[1]);
-        checkFieldEdges(focused.field);
+        checkPhoneField(focused.field);
       }
     }
   }

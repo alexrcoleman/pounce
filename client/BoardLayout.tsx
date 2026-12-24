@@ -97,10 +97,15 @@ export function useResponsiveBoardLayout({
   const isReady = viewport.width > 0 && viewport.height > 0;
 
   const playerCount = board.players.length;
+  const stacks = board.players[activePlayerIndex]?.stacks;
+  const longestRun = stacks
+    ? Math.max(...stacks.map((stack) => stack.length))
+    : 0;
   const table = useMemo(
     () =>
       createBoardLayout({
         playerCount,
+        longestRun,
         activePlayerIndex,
         focusedPlayerIndex,
         viewport,
@@ -111,6 +116,7 @@ export function useResponsiveBoardLayout({
       }),
     [
       playerCount,
+      longestRun,
       activePlayerIndex,
       focusedPlayerIndex,
       viewport,
