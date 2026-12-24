@@ -1,7 +1,7 @@
 import {
+  compactRunHeight,
   fieldGeometry,
   handGeometry,
-  handHeightForRun,
   localHandHeight,
   type Rect,
 } from "./cardLayout";
@@ -113,9 +113,7 @@ export function createBoardLayout({
     // In landscape, put opponents above our hand whenever a full run
     // leaves room for a row. Short phones use the field column instead.
     const bottomMargin = playBottom - (height - pad);
-    const compactGrabHeight = 17;
-    const minHandHeight =
-      handHeightForRun(dock, compactGrabHeight) - bottomMargin;
+    const minHandHeight = compactRunHeight(dock, horizontal) - bottomMargin;
     const roomAboveHand = h - minHandHeight - gap;
     const minRowHeight = 30;
     const maxRows = Math.min(
@@ -125,21 +123,40 @@ export function createBoardLayout({
     const aboveHand = horizontal && (count === 0 || maxRows > 0);
     const rowLeft = aboveHand ? handLeft : fieldLeft;
     const rowWidth = aboveHand ? dock : fieldWidth;
-    const columns =
-      aboveHand && count
-        ? Math.ceil(count / maxRows)
-        : Math.max(1, Math.min(count, 3));
+
+    // Reserve a full-width square and enough space to pick up every
+    // card in a run. Use the rest for larger opponents in portrait.
+    const roomOutsideSquare = h - w - gap;
+    const roomForRows =
+      roomOutsideSquare - (active < 0 ? 0 : minHandHeight + gap);
+    const compactRow = Math.min(w * 0.12, h * 0.068);
+    let columns = Math.max(1, Math.min(count, 3));
+    if (aboveHand && count) {
+      columns = Math.ceil(count / maxRows);
+    } else if (!horizontal && count >= 3 && roomForRows >= 2 * compactRow + gap) {
+      columns = Math.ceil(count / 2);
+    }
     const rows = Math.ceil(count / columns);
     const slotWidth = Math.max(0, (rowWidth - gap * (columns - 1)) / columns);
-    const rowLimit =
-      aboveHand && rows
-        ? (Math.min(roomAboveHand, h * 0.45) - (rows - 1) * gap) / rows
-        : h * (horizontal ? 0.11 : 0.068);
-    const rowHeight = Math.min(slotWidth * 0.38, rowLimit);
+    const rowGaps = Math.max(0, rows - 1) * gap;
+    let rowHeight: number;
+    if (horizontal) {
+      const limit =
+        aboveHand && rows
+          ? (Math.min(roomAboveHand, h * 0.45) - rowGaps) / rows
+          : h * 0.11;
+      rowHeight = Math.min(slotWidth * 0.38, limit);
+    } else {
+      const space = (roomForRows - rowGaps) / Math.max(1, rows);
+      rowHeight = Math.min(
+        slotWidth * 0.46,
+        h * 0.14,
+        Math.max(compactRow, space)
+      );
+    }
+    const gridHeight = rows * rowHeight + rowGaps;
     const opponentsHeight =
-      focus !== null
-        ? Math.min(h * 0.19, dock * 0.46)
-        : rows * rowHeight + Math.max(0, rows - 1) * gap;
+      focus !== null ? Math.min(h * 0.19, dock * 0.46) : gridHeight;
     const afterOpponents = header + (rows ? opponentsHeight + gap : 0);
     if (focus !== null) {
       slots[focus] = {
@@ -166,9 +183,10 @@ export function createBoardLayout({
     // The hand stays put when an opponent is enlarged or a run grows.
     let handTop = aboveHand ? afterOpponents : header;
     if (!horizontal) {
+      const remaining = roomOutsideSquare - (rows ? gridHeight + gap : 0);
       const handHeight = Math.min(
         localHandHeight(dock, h, bottomMargin),
-        Math.max(minHandHeight, h * 0.47)
+        Math.max(minHandHeight, remaining)
       );
       handTop = height - pad - handHeight;
     }
@@ -188,9 +206,9 @@ export function createBoardLayout({
     const available = Math.max(1, bottom - top);
     const size = Math.min(fieldWidth, available);
     felt = {
-      left: fieldLeft + (aboveHand ? (fieldWidth - size) / 2 : 0),
+      left: fieldLeft + (fieldWidth - size) / 2,
       top: top + (available - size) / 2,
-      width: aboveHand ? size : fieldWidth,
+      width: size,
       height: size,
     };
   }

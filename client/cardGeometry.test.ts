@@ -133,8 +133,8 @@ function checkFieldEdges(field: Field) {
   );
 }
 
-// The portrait board should use nearly the full phone width and height
-// of a square. Only a second row of opponents needs extra space.
+// The original phone board fills the width between the 12px gutters.
+// Extra space above it lets opponents use two rows without clipping a run.
 for (const playerCount of [2, 3, 4, 5, 6]) {
   const phone = {
     playerCount,
@@ -149,9 +149,21 @@ for (const playerCount of [2, 3, 4, 5, 6]) {
     viewport: { width: 390, height: 844 },
   });
   close(portrait.field.width, 366);
-  assert.ok(portrait.field.height >= (playerCount <= 4 ? 345 : 300));
+  close(portrait.field.height, 366);
+  close(portrait.field.left, 12);
+  assert.ok(portrait.field.top >= 140);
+  assert.ok(portrait.hands[0].top >= 515);
+  close(stackGeometry(portrait.hands[0], 9).gap, MIN_GRAB_HEIGHT);
   for (const opponent of portrait.hands.slice(1)) {
+    assert.ok(opponent.height >= 50);
     assert.ok(opponent.top + opponent.height < portrait.field.top);
+  }
+  if (playerCount === 4) {
+    const [, first, second, third] = portrait.hands;
+    close(first.top, second.top);
+    assert.ok(first.cardWidth >= 17);
+    assert.ok(third.top > first.top + first.height);
+    close(third.left + third.width / 2, 195);
   }
 
   for (const isLeftHanded of [false, true]) {
@@ -179,7 +191,10 @@ for (const playerCount of [2, 3, 4, 5, 6]) {
 const screens = [
   [320, 568],
   [375, 667],
+  [375, 812],
   [390, 844],
+  [414, 896],
+  [768, 1024],
   [568, 320],
   [667, 375],
   [844, 390],
@@ -205,6 +220,12 @@ for (const [width, height] of screens) {
       const layout = createBoardLayout({ ...options, isLeftHanded: false });
       const { field, hands } = layout;
       const active = hands[activePlayerIndex];
+      if (layout.mode !== "standard") {
+        close(field.width, field.height);
+        assert.ok(field.left >= 12 - epsilon);
+        assert.ok(field.left + field.width <= width - 12 + epsilon);
+        assert.ok(stackGeometry(active, 13).gap >= 17 - epsilon);
+      }
       if (layout.mode !== "touchLandscape") {
         assert.ok(field.top + field.height < active.top);
         close(active.left + active.width / 2, field.left + field.width / 2);
@@ -250,7 +271,7 @@ for (const [width, height] of screens) {
               stack.gap >= minimum,
               "leave each covered card grabbable"
             );
-            if (zoom === 1 && (width === 1440 || width === 390)) {
+            if (zoom === 1 && width === 1440) {
               assert.ok(stack.gap >= 24 - epsilon);
             }
           } else {
@@ -275,6 +296,7 @@ for (const [width, height] of screens) {
         assert.deepEqual(focused.fullSizePlayerIndices, [activePlayerIndex, 1]);
         assert.equal(focused.hands[0].scale, 0);
         assert.deepEqual(focused.hands[activePlayerIndex], active);
+        close(focused.field.width, focused.field.height);
         assertSeparate(focused.field, focused.hands[1]);
         checkFieldEdges(focused.field);
       }

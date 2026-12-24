@@ -30,9 +30,19 @@ const fullRunHeight = headingHeight + ratio + maxSteps * rankHeight;
 const fullHandWidth = 9.1;
 
 // Budget for a king-to-ace run before dealing, independently of the cards.
-export function handHeightForRun(width: number, grabHeight: number) {
+function handHeightForRun(width: number, grabHeight: number) {
   const targetWidth = Math.min(width / fullHandWidth, grabHeight / rankHeight);
   return targetWidth * (ratio + headingHeight) + maxSteps * grabHeight;
+}
+
+export function compactRunHeight(width: number, landscape: boolean) {
+  // In portrait, keep the hand's cards at their natural width up to the
+  // usual 24px spacing. Short landscape screens need the smaller minimum.
+  const coveredRank = (width / fullHandWidth) * rankHeight;
+  const grip = landscape
+    ? 17
+    : Math.max(17, Math.min(coveredRank, MIN_GRAB_HEIGHT));
+  return handHeightForRun(width, grip);
 }
 
 export function localHandHeight(

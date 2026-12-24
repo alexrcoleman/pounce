@@ -66,6 +66,8 @@
   position: absolute;
   top: min(5%, 22px);
   display: flex;
+  max-width: 82%;
+  white-space: nowrap;
   align-items: center;
   gap: 1em;
   font-size: clamp(9px, .92vw, 14px);
