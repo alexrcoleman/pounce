@@ -38,7 +38,7 @@ export function createBoardLayout({
   const mode: BoardLayoutMode =
     height >= width || width < 560
       ? "compact"
-      : isTouchDevice || (width <= 1180 && height <= 820) || height < 520
+      : isTouchDevice || height < 520 || width < 900
         ? "touchLandscape"
         : "standard";
   const active = activePlayerIndex;
@@ -55,47 +55,46 @@ export function createBoardLayout({
   const slots = Array.from({ length: playerCount }, () => empty);
   const count = opponents.length;
   let felt: Rect;
+  let rail: Rect | null = null;
   const header = solo ? 94 : mode === "standard" ? 72 : 56;
 
-  let playBottom = height - 5;
+  const playBottom = height - 5;
   if (mode === "standard") {
-    // Keep the player's hand above the opponents, beside the square field.
     const pad = Math.min(32, width * 0.022);
     const gap = Math.min(22, width * 0.016);
     const h = height - header - pad;
-    const w = Math.min(width - 2 * pad, h * 1.85);
-    const left = (width - w) / 2;
-    const handWidth = Math.min(w * 0.45, h * 0.83);
-    const size = Math.min(w - handWidth - gap, h);
+    const w = Math.min(width - 2 * pad, h * 2.2);
+    const x = (width - w) / 2;
+    const side = count ? Math.min(w * 0.34, h * 0.73) : 0;
+    const playWidth = count ? w - side - gap : Math.min(w, h * 1.32);
+    const left = count
+      ? x + (isLeftHanded ? side + gap : 0)
+      : (width - playWidth) / 2;
+    const handHeight = active < 0 ? 0 : localHandHeight(playWidth, h, pad - 5);
     felt = {
-      left: left + handWidth + gap,
+      left,
       top: header,
-      width: size,
-      height: size,
+      width: playWidth,
+      height: h - handHeight - (handHeight ? gap : 0),
     };
-    let rowTop = header;
     if (active >= 0) {
-      const handHeight = localHandHeight(handWidth, h, -5);
       slots[active] = {
         left,
-        top: header,
-        width: handWidth,
+        top: header + h - handHeight,
+        width: playWidth,
         height: handHeight,
       };
-      playBottom = header + handHeight - 5;
-      rowTop = header + handHeight + gap;
     }
     if (count) {
-      const rowHeight = Math.min(
-        (header + h - rowTop) / count,
-        handWidth * 0.5
-      );
+      const railX = isLeftHanded ? x : left + playWidth + gap;
+      rail = { left: railX, top: header, width: side, height: h };
+      const rowHeight = Math.min((h - 12) / count, side * 0.56);
       opponents.forEach((index, row) => {
         slots[index] = {
-          left,
-          top: rowTop + row * rowHeight,
-          width: handWidth,
-          height: rowHeight - 6,
+          left: railX + 6,
+          width: side - 12,
+          height: rowHeight,
+          top: header + (h - count * rowHeight) / 2 + row * rowHeight,
         };
       });
     }
@@ -195,6 +194,7 @@ export function createBoardLayout({
     focusedPlayerIndex: focus,
     field: fieldGeometry(felt, zoom),
     hands,
+    rail,
   };
 }
 

@@ -1,9 +1,12 @@
+.rail,
 .active,
 .opponent,
+.row,
 .outline {
   position: absolute;
   pointer-events: none;
 }
+.rail,
 .opponent,
 .active {
   border-radius: clamp(8px, 1.2vw, 18px);
@@ -26,6 +29,15 @@
   inset: 6px;
   border-radius: clamp(5px, 0.9vw, 14px);
   border: 1px solid #ffdda032;
+}
+.row ~ .row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 4%;
+  width: 92%;
+  height: 1px;
+  background: #f3d6ad30;
 }
 .outline {
   border-radius: 7%;

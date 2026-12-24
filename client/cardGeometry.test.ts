@@ -160,16 +160,28 @@ for (const [width, height] of screens) {
       const layout = createBoardLayout({ ...options, isLeftHanded: false });
       const { field, hands } = layout;
       const active = hands[activePlayerIndex];
-      if (layout.mode === "compact") {
+      if (layout.mode !== "touchLandscape") {
         assert.ok(field.top + field.height < active.top);
         close(active.left + active.width / 2, field.left + field.width / 2);
       }
       if (layout.mode === "standard") {
-        close(field.width, field.height);
-        assert.ok(active.left + active.width < field.left);
-        assert.ok(active.top + active.height < hands[0].top);
-        const run = stackGeometry(active, 13);
-        assert.ok(run.top + run.height < hands[0].top);
+        assert.ok(layout.rail);
+        assertSeparate(layout.rail, field);
+        assertSeparate(layout.rail, active);
+        close(active.width, field.width);
+        for (const hand of hands.filter((hand) => !hand.local)) {
+          assert.ok(hand.left >= layout.rail.left);
+          assert.ok(hand.left + hand.width <= layout.rail.left + layout.rail.width);
+          assert.ok(hand.top >= layout.rail.top);
+          assert.ok(hand.top + hand.height <= layout.rail.top + layout.rail.height);
+        }
+        const mirrored = createBoardLayout({ ...options, isLeftHanded: true });
+        close(mirrored.field.left + field.left + field.width, width);
+        close(mirrored.hands[activePlayerIndex].left, mirrored.field.left);
+        assert.ok(
+          mirrored.hands[0].left < mirrored.field.left &&
+            field.left < hands[0].left
+        );
       }
       for (let i = 0; i < hands.length; i++) {
         const hand = hands[i];
@@ -224,3 +236,19 @@ for (const [width, height] of screens) {
     }
   }
 }
+
+// A solo puzzle uses all the play space without reserving an opponent rail.
+const solo = createBoardLayout({
+  viewport: { width: 1440, height: 900 },
+  playerCount: 4,
+  activePlayerIndex: 0,
+  focusedPlayerIndex: null,
+  isLeftHanded: false,
+  isTouchDevice: false,
+  zoom: 1,
+  solo: true,
+});
+assert.equal(solo.rail, null);
+close(solo.field.left + solo.field.width / 2, solo.viewport.width / 2);
+assert.ok(solo.hands[0].top > solo.field.top + solo.field.height);
+assert.ok(solo.hands.slice(1).every((hand) => hand.scale === 0));

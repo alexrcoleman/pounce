@@ -10,10 +10,11 @@ export default observer(function HandPlatesLayer({
   visiblePlayerIndices?: readonly number[];
 }) {
   const { state } = useClientContext();
-  const { hands } = useBoardLayout();
+  const { hands, rail } = useBoardLayout();
   const { isAnimating } = useRoundEndSequence();
   return (
     <>
+      {rail && <div className={styles.rail} style={rail} />}
       {state.board!.players.map((player, i) => {
         const hand = hands[i];
         if (
@@ -32,7 +33,9 @@ export default observer(function HandPlatesLayer({
         return (
           <div
             key={player.socketId ?? i}
-            className={local ? styles.active : styles.opponent}
+            className={
+              local ? styles.active : rail ? styles.row : styles.opponent
+            }
             style={{ left, top, width, height }}
             aria-hidden="true"
           >
