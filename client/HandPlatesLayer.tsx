@@ -1,5 +1,4 @@
 import { observer } from "mobx-react-lite";
-import type { CSSProperties } from "react";
 
 import { getPlayerLocation } from "../shared/CardLocations";
 import joinClasses from "./joinClasses";
@@ -67,15 +66,11 @@ export default observer(function HandPlatesLayer({
                 styles.activePlate
             )}
             key={player.socketId ?? playerIndex}
-            style={
-              {
-                "--player-color": player.color,
-                borderColor: player.color,
-                transform: `translate(${left}px, ${top}px) scale(${scale})`,
-                width: HAND_PLATE_WIDTH,
-                height: plateHeight,
-              } as CSSProperties
-            }
+            style={{
+              transform: `translate(${left}px, ${top}px) scale(${scale})`,
+              width: HAND_PLATE_WIDTH,
+              height: plateHeight,
+            }}
           />
         );
       })}
