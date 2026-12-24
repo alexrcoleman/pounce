@@ -34,10 +34,23 @@ async function testRoundSoundsRespectVolume(): Promise<void> {
   assert.equal(env.sourceStartCount, 2);
   assert.deepEqual(env.gains, [0.22, 0.175]);
 
+  soundEffects.playRoundSound("distribute");
+  env.now += 50;
+  soundEffects.playRoundSound("distribute");
+  env.now += 100;
+  soundEffects.playRoundSound("distribute");
+  await flushAsyncWork();
+  assert.equal(env.sourceStartCount, 4);
+  assert.deepEqual(env.gains.slice(2), [0.11, 0.11]);
+  assert.match(env.fetched[2], /distribute\.wav$/);
+  assert.match(env.fetched[3], /distribute_2\.wav$/);
+
   soundEffects.setSoundEffectVolumePercent(0);
+  env.now += 200;
+  soundEffects.playRoundSound("distribute");
   soundEffects.playRoundSound("gather");
   await flushAsyncWork();
-  assert.equal(env.sourceStartCount, 2);
+  assert.equal(env.sourceStartCount, 4);
 }
 
 async function testGestureListenersStayRegisteredAfterUnlock(): Promise<void> {
@@ -91,6 +104,8 @@ function installFakeBrowser(initialAudioState: FakeAudioContextState) {
     contexts,
     nextResumeState: "running" as FakeAudioContextState,
     gains: [] as number[],
+    now: 0,
+    fetched: [] as string[],
     sourceStartCount: 0,
     dispatchWindowEvent(eventName: string) {
       dispatchEvent(windowListeners, eventName);
@@ -107,8 +122,14 @@ function installFakeBrowser(initialAudioState: FakeAudioContextState) {
     }
   }
 
+  async function fakeFetch(url: string) {
+    env.fetched.push(url);
+    return { ok: true, arrayBuffer: async () => new ArrayBuffer(8) };
+  }
+
   const fakeWindow = {
     AudioContext: TestAudioContext,
+    performance: { now: () => env.now },
     addEventListener(
       eventName: string,
       listener: StoredListener
@@ -242,16 +263,6 @@ function dispatchEvent(
     }
 
     listener.handleEvent({ type: eventName } as Event);
-  });
-}
-
-function fakeFetch(): Promise<{
-  ok: true;
-  arrayBuffer: () => Promise<ArrayBuffer>;
-}> {
-  return Promise.resolve({
-    ok: true,
-    arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)),
   });
 }
 

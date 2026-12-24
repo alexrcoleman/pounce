@@ -66,6 +66,7 @@ type RoundEndOverlayState = {
 };
 
 type RoundEndTallyView = {
+  centerCardsTallied: number;
   color: string;
   name: string;
   playerIndex: number;
@@ -359,6 +360,19 @@ export function RoundEndSequenceProvider({
     }
   }, [isGathering]);
 
+  // Follow the visible card arrivals, including when a slow frame advances
+  // several tallies at once. The pounce penalty has its own, earlier tally.
+  const distributedCards =
+    value.overlay?.tallies.reduce(
+      (total, tally) => total + tally.centerCardsTallied,
+      0
+    ) ?? 0;
+  useEffect(() => {
+    if (distributedCards > 0) {
+      playRoundSound("distribute");
+    }
+  }, [distributedCards]);
+
   return (
     <RoundEndSequenceContext.Provider value={value}>
       {children}
@@ -626,6 +640,7 @@ function getTallyViews(
         : centerCardsTallied - pounceCardsTallied * 2;
 
     return {
+      centerCardsTallied,
       color: playerPlan.color,
       name: playerPlan.name,
       playerIndex: playerPlan.playerIndex,
