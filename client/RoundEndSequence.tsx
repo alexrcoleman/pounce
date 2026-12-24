@@ -360,13 +360,15 @@ export function RoundEndSequenceProvider({
     }
   }, [isGathering]);
 
-  // Follow the visible card arrivals, including when a slow frame advances
-  // several tallies at once. The pounce penalty has its own, earlier tally.
+  // Group arrivals in the same frame. A slow frame can skip straight to
+  // the final scores, where any remaining cards are tallied without motion.
   const distributedCards =
-    value.overlay?.tallies.reduce(
-      (total, tally) => total + tally.centerCardsTallied,
-      0
-    ) ?? 0;
+    value.overlay?.phase === "sortCenter"
+      ? value.overlay.tallies.reduce(
+          (total, tally) => total + tally.centerCardsTallied,
+          0
+        )
+      : 0;
   useEffect(() => {
     if (distributedCards > 0) {
       playRoundSound("distribute");
