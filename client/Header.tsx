@@ -1,5 +1,5 @@
 import styles from "./Header.module.css";
-import FlagOutlined from "@ant-design/icons/FlagOutlined";
+import BorderOutlined from "@ant-design/icons/BorderOutlined";
 import CheckSquareOutlined from "@ant-design/icons/CheckSquareOutlined";
 import CloseOutlined from "@ant-design/icons/CloseOutlined";
 import OrderedListOutlined from "@ant-design/icons/OrderedListOutlined";
@@ -11,6 +11,7 @@ import { Button, Modal, Popover } from "antd";
 import { useClientContext } from "./ClientContext";
 import DesktopOnlyTooltip from "./DesktopOnlyTooltip";
 import ScoresTable from "./ScoresTable";
+import { FAVICON_SRC } from "../shared/gameAssets";
 import type { BoardState } from "../shared/GameUtils";
 import { REACTION_OPTIONS, type ReactionId } from "../shared/Reactions";
 import {
@@ -75,33 +76,7 @@ export default observer(function Header(props: Props) {
     <>
       {showHeaderControls && !showRoomCode && (
         <div className={styles.brand}>
-          <svg aria-hidden="true" viewBox="0 0 44 42" width="36" height="36">
-            <rect
-              x="3"
-              y="7"
-              width="23"
-              height="31"
-              rx="3"
-              fill="#e2b069"
-              stroke="#573521"
-              transform="rotate(-15 16 23)"
-            />
-            <g transform="rotate(12 26 20)">
-              <rect
-                x="14"
-                y="3"
-                width="24"
-                height="33"
-                rx="3"
-                fill="#fff5db"
-                stroke="#573521"
-              />
-              <path
-                fill="#bb2236"
-                d="M26 26C5 10 25 11 26 17C28 11 46 10 26 26Z"
-              />
-            </g>
-          </svg>
+          <img src={FAVICON_SRC} width="36" height="36" alt="" />
           Pounce
           <span>
             {roomType}
@@ -568,7 +543,7 @@ function HeaderStuckButton({
   const label = isStuck ? "Clear stuck mark" : "Mark yourself stuck";
   const buttonLabel =
     stuckCount > 0 ? `${stuckCount}/${stuckTotal} stuck` : "I'm stuck";
-  const Icon = isStuck ? CheckSquareOutlined : FlagOutlined;
+  const Icon = isStuck ? CheckSquareOutlined : BorderOutlined;
 
   return (
     <DesktopOnlyTooltip title={label}>

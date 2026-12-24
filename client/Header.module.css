@@ -1497,11 +1497,15 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  color: #fff5df;
-  font: bold italic 34px/1 Georgia, serif;
-  letter-spacing: -.045em;
-  text-shadow: 0 1px 2px #321703;
+  color: white;
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.34);
   pointer-events: none;
+}
+.brand img {
+  border-radius: 6px;
 }
 .brand span {
   margin-left: 14px;
