@@ -1,7 +1,6 @@
 const CACHE_NAME = "pounce-offline-v26";
 const GAME_ASSET_MANIFEST_URL = "/game-assets.json";
 const OFFLINE_PAGES = ["/", "/offline", "/lan"];
-const APP_SHELL = [...OFFLINE_PAGES, GAME_ASSET_MANIFEST_URL];
 const SLOW_NAVIGATION_PATH = "/__pounce/slow-loading";
 const SLOW_NAVIGATION_DELAY_MS = 3000;
 const SLOW_NAVIGATION_MAX_WAIT_MS = 60000;
@@ -258,9 +257,7 @@ async function cacheFirst(request) {
 
 async function cacheAppShell() {
   const cache = await caches.open(CACHE_NAME);
-  const urls = new Set(APP_SHELL);
-  const gameAssetUrls = await fetchGameAssetUrls(cache);
-  gameAssetUrls.forEach((url) => urls.add(url));
+  const urls = new Set(await fetchGameAssetUrls(cache));
 
   await Promise.all(
     OFFLINE_PAGES.map(async (page) => {
@@ -278,10 +275,19 @@ async function cacheAppShell() {
     })
   );
 
+  // Links between the pages can add the HTML we just cached.
+  OFFLINE_PAGES.forEach((page) => urls.delete(page));
   await Promise.all(
     Array.from(urls).map(async (url) => {
       try {
-        const response = await fetch(url, { cache: "reload" });
+        const immutable = url.startsWith("/_next/static/");
+        if (immutable && (await cache.match(url))) {
+          return;
+        }
+        // Let the HTTP cache satisfy assets already prefetched by Next.
+        const response = await fetch(url, {
+          cache: immutable ? "default" : "reload",
+        });
         if (response.ok) {
           await cache.put(url, response);
         }
