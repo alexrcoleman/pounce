@@ -346,6 +346,9 @@ export default observer(function Board({
         data-card-readability={settings.easyReadCards ? "easy" : "standard"}
         data-layout-ready={isLayoutReady ? "true" : "false"}
         data-layout-mode={layout.mode}
+        data-animate-resize={
+          layout.mode !== "standard" && board.isActive && settings.useAnimations
+        }
         data-layout-transitions={
           allowLayoutTransitions ? "ready" : "settling"
         }

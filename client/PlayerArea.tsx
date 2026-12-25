@@ -77,6 +77,7 @@ export default observer(function PlayerArea({ player, playerIndex }: Props) {
     <div
       className={styles.player}
       data-full={full}
+      data-local-hand={hand.local}
       style={{
         left,
         top,

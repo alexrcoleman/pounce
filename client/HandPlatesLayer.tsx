@@ -32,6 +32,7 @@ export default observer(function HandPlatesLayer({
         return (
           <div
             key={player.socketId ?? i}
+            data-local-hand={local}
             className={local ? styles.active : styles.opponent}
             style={{ left, top, width, height }}
             aria-hidden="true"
