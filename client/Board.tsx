@@ -765,7 +765,6 @@ const PileSection = observer(function PileSection({
         transform: `translate(${left}px, ${top}px) scale(${scale})`,
       }}
     >
-      <div className={styles.pileSectionPattern} />
       {showStartPanel && (
         <div className={startPanelClassName}>
           <div className={styles.startPanelHeader}>

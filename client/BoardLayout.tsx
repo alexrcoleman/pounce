@@ -27,7 +27,7 @@ const TABLET_PORTRAIT_BREAKPOINT = 1024;
 const COMPACT_LANDSCAPE_MAX_WIDTH = 1180;
 const COMPACT_LANDSCAPE_MAX_HEIGHT = 820;
 const COMPACT_PADDING = 12;
-const COMPACT_TOP_PADDING = 42;
+const HEADER_HEIGHT = 56;
 const COMPACT_GAP = 12;
 const COMPACT_SMALL_GAP = 8;
 const COMPACT_ACTIVE_LIFT = ACTIVE_PLAYER_BOARD_BOTTOM_GAP;
@@ -35,7 +35,6 @@ const PLAYER_VISUAL_LEFT = -20;
 const PLAYER_VISUAL_WIDTH = 528;
 const TOUCH_LANDSCAPE_PADDING = 12;
 const TOUCH_LANDSCAPE_GAP = 12;
-const TOUCH_LANDSCAPE_TOP_PADDING = 42;
 const TOUCH_LANDSCAPE_SIDE_WIDTH_RATIO = 0.5;
 const TOUCH_LANDSCAPE_MAX_ACTIVE_SCALE = 1;
 
@@ -240,16 +239,21 @@ function createStandardLayout(
   zoom: number
 ): BoardLayout {
   const bounds = getStandardBounds(playerCount, activePlayerIndex);
+  // Keep the header clear even when the table scales down.
+  const availableHeight = viewport.height - HEADER_HEIGHT;
+  const tableWidth = bounds.width - PLAYER_VISUAL_LEFT;
   const fitScale = Math.min(
-    viewport.width / bounds.width,
-    viewport.height / bounds.height
+    viewport.width / tableWidth,
+    availableHeight / bounds.height
   );
   const baseScale = Math.min(1, fitScale);
   const scale = Math.max(0.1, Math.min(fitScale, baseScale * zoom));
   const offsetX =
-    scale < 1 ? Math.max(0, (viewport.width - bounds.width * scale) / 2) : 0;
+    scale < 1 ? Math.max(0, (viewport.width - tableWidth * scale) / 2) : 0;
   const offsetY =
-    scale < 1 ? Math.max(0, (viewport.height - bounds.height * scale) / 2) : 0;
+    scale < 1
+      ? Math.max(0, (availableHeight - bounds.height * scale) / 2)
+      : 0;
 
   return {
     mode: "standard",
@@ -257,7 +261,10 @@ function createStandardLayout(
     fullSizePlayerIndices:
       activePlayerIndex >= 0 ? [activePlayerIndex] : [],
     viewport,
-    mapPoint: ([x, y]) => [offsetX + x * scale, offsetY + y * scale],
+    mapPoint: ([x, y]) => [
+      offsetX + (x - PLAYER_VISUAL_LEFT) * scale,
+      HEADER_HEIGHT + offsetY + y * scale,
+    ],
     getScale: () => scale,
   };
 }
@@ -310,7 +317,7 @@ function createCompactLayout(
   const opponentRowGap =
     opponentRows > 0 ? (opponentRows - 1) * COMPACT_SMALL_GAP : 0;
   const compactFixedHeight =
-    COMPACT_TOP_PADDING +
+    HEADER_HEIGHT +
     topGap +
     COMPACT_GAP +
     COMPACT_PADDING +
@@ -344,7 +351,7 @@ function createCompactLayout(
       : opponentRows * opponentRowHeight +
         (opponentRows - 1) * COMPACT_SMALL_GAP;
 
-  const middleTop = COMPACT_TOP_PADDING + opponentAreaHeight + topGap;
+  const middleTop = HEADER_HEIGHT + opponentAreaHeight + topGap;
   const middleHeight = activeTop - COMPACT_GAP - middleTop;
   const maxFieldScale = Math.min(
     fieldScaleTarget * verticalScale,
@@ -369,8 +376,8 @@ function createCompactLayout(
           ? getCenteredPlayerSlotLeft(0, viewport.width, activeScale)
           : viewport.width / 2,
         top: isFocusedPlayer
-          ? COMPACT_TOP_PADDING
-          : COMPACT_TOP_PADDING + activeHeight / 2,
+          ? HEADER_HEIGHT
+          : HEADER_HEIGHT + activeHeight / 2,
         scale: isFocusedPlayer ? activeScale : 0,
       };
     });
@@ -394,7 +401,7 @@ function createCompactLayout(
           opponentScale
         ),
         top:
-          COMPACT_TOP_PADDING + row * (opponentRowHeight + COMPACT_SMALL_GAP),
+          HEADER_HEIGHT + row * (opponentRowHeight + COMPACT_SMALL_GAP),
         scale: opponentScale,
       };
     });
@@ -500,7 +507,7 @@ function createTouchLandscapeLayout(
         opponentColumns;
   const opponentAreaHeight = Math.max(
     1,
-    activeTop - TOUCH_LANDSCAPE_TOP_PADDING - TOUCH_LANDSCAPE_GAP
+    activeTop - HEADER_HEIGHT - TOUCH_LANDSCAPE_GAP
   );
   const opponentScale =
     opponents.length === 0
@@ -536,7 +543,7 @@ function createTouchLandscapeLayout(
     playerSlots[playerIndex] = {
       left: getCenteredPlayerSlotLeft(slotLeft, opponentSlotWidth, opponentScale),
       top:
-        TOUCH_LANDSCAPE_TOP_PADDING +
+        HEADER_HEIGHT +
         row * (opponentRowHeight + TOUCH_LANDSCAPE_GAP),
       scale: opponentScale,
     };

@@ -11,6 +11,7 @@ import { Button, Modal, Popover } from "antd";
 import { useClientContext } from "./ClientContext";
 import DesktopOnlyTooltip from "./DesktopOnlyTooltip";
 import ScoresTable from "./ScoresTable";
+import { FAVICON_SRC } from "../shared/gameAssets";
 import type { BoardState } from "../shared/GameUtils";
 import { REACTION_OPTIONS, type ReactionId } from "../shared/Reactions";
 import {
@@ -64,9 +65,27 @@ export default observer(function Header(props: Props) {
     !isHost &&
     props.roomId != null &&
     props.roomId.toLowerCase() !== "offline";
+  const roomType =
+    props.roomId === "LAN"
+      ? "LAN"
+      : props.roomId?.toLowerCase() === "offline"
+        ? "Offline"
+        : "Online";
   const showHeaderControls = props.isRoundEndAnimationActive !== true;
   return (
     <>
+      {showHeaderControls && !showRoomCode && (
+        <div className={styles.brand}>
+          <img src={FAVICON_SRC} width="36" height="36" alt="" />
+          Pounce
+          <span>
+            {roomType}
+            {isStarted && board?.players.length
+              ? ` · Round ${board.players[0].scores.length + 1}`
+              : ""}
+          </span>
+        </div>
+      )}
       {showHeaderControls && showRoomCode ? (
         <div className={styles.roomCodeBadge}>
           <span>Room</span>
@@ -559,7 +578,7 @@ function HeaderPauseButton({
       <button
         aria-label={label}
         aria-pressed={isPaused}
-        className={`${styles.floatingButton} ${styles.iconButton}`}
+        className={`${styles.floatingButton} ${styles.iconButton} ${styles.pauseButton}`}
         onClick={onToggle}
         type="button"
       >
@@ -567,6 +586,9 @@ function HeaderPauseButton({
           aria-hidden="true"
           className={isPaused ? styles.playIcon : styles.pauseIcon}
         />
+        <span className={styles.wideLabel}>
+          {isPaused ? "Resume" : "Pause"}
+        </span>
       </button>
     </DesktopOnlyTooltip>
   );
@@ -603,6 +625,7 @@ function HeaderScoreboardButton({
             className={styles.scoresIcon}
             rev={undefined}
           />
+          <span className={styles.wideLabel}>Scores</span>
         </button>
       </DesktopOnlyTooltip>
       <Modal
