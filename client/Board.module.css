@@ -32,9 +32,16 @@
   transition: none !important;
 }
 
+/* Follow the cards as a long run changes the space available for the felt. */
+@media (prefers-reduced-motion: no-preference) {
+  .root[data-animate-resize="true"] :is(.pileSection, [data-local-hand="true"]) {
+    transition-property: transform, left, top, width, height;
+    transition-duration: 500ms;
+    transition-timing-function: ease-in-out;
+  }
+}
+
 .pileSection {
-  transform-origin: 0% 0%;
-  transition: transform 0.5s ease-in-out;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -63,6 +70,30 @@
 .pileSection::after {
   inset: clamp(8px, .85vw, 12px);
   border-color: #f2d39a36;
+}
+.fieldLabel {
+  position: absolute;
+  top: min(5%, 22px);
+  display: flex;
+  max-width: 82%;
+  white-space: nowrap;
+  align-items: center;
+  gap: 1em;
+  font-size: clamp(9px, .92vw, 14px);
+  letter-spacing: .21em;
+  font-weight: 700;
+  color: #e9e7bd;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+.fieldLabel::before, .fieldLabel::after {
+  content: "";
+  height: 1px;
+  width: 4em;
+  background: linear-gradient(to left, #d9c78c80, transparent);
+}
+.fieldLabel::after {
+  transform: scaleX(-1);
 }
 
 .centerDragTarget {

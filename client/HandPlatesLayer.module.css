@@ -1,17 +1,18 @@
-.plate {
+.active,
+.opponent,
+.outline {
   position: absolute;
   pointer-events: none;
-  transform-origin: 0% 0%;
-  transition:
-    transform 0.5s ease-in-out,
-    height 0.5s ease-in-out;
+}
+.opponent,
+.active {
   border-radius: clamp(8px, 1.2vw, 18px);
   background: linear-gradient(115deg, #2c170fee, #2f180dda);
   box-shadow:
     inset 0 2px 5px #210c07aa,
     0 1px 1px #ffe6c453;
 }
-.activePlate {
+.active {
   background: linear-gradient(130deg, #7c4625bd, #3d1d0fd4);
   box-shadow:
     inset 0 0 18px #28110780,
@@ -19,10 +20,16 @@
     0 2px 4px #190b0661,
     0 5px 14px #1d0b052e;
 }
-.activePlate::before {
+.active::before {
   content: "";
   position: absolute;
   inset: 6px;
   border-radius: clamp(5px, 0.9vw, 14px);
   border: 1px solid #ffdda032;
+}
+.outline {
+  border-radius: 7%;
+  border: 1.5px dashed #fff0cc73;
+  background: #1e0c073b;
+  box-shadow: inset 0 1px 4px #16060547;
 }

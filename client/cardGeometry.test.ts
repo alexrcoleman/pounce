@@ -10,6 +10,22 @@ import {
   nearestRotation,
 } from "./cardGeometry";
 
+import {
+  CARD_HEIGHT,
+  CARD_WIDTH,
+  FIELD_STACK_CARD_GAP,
+} from "../shared/CardLocations";
+import {
+  MIN_GRAB_HEIGHT,
+  fieldDropPosition,
+  fieldPoint,
+  fieldPosition,
+  stackGeometry,
+  type Field,
+  type Rect,
+} from "./cardLayout";
+import { createBoardLayout } from "./tableLayout";
+
 const source = { centerX: 10, centerY: 20 };
 const destination = { centerX: 310, centerY: 420 };
 const remaining = (centerX: number, centerY: number) =>
@@ -86,3 +102,271 @@ assert.ok(Math.abs(motion.x - 40) < 1e-6 && Math.abs(motion.y + 30) < 1e-6);
 assert.equal(motion.turn, 10, "take the short arc back to the hand");
 assert.equal(motion.duration, 222);
 assert.equal(getCardReturnMotion(1000, 0, 0, home)?.duration, 340);
+
+const epsilon = 0.00001;
+const close = (a: number, b: number) =>
+  assert.ok(Math.abs(a - b) < epsilon, `${a} ≠ ${b}`);
+function assertSeparate(a: Rect, b: Rect) {
+  assert.ok(
+    a.left + a.width <= b.left + epsilon ||
+      b.left + b.width <= a.left + epsilon ||
+      a.top + a.height <= b.top + epsilon ||
+      b.top + b.height <= a.top + epsilon,
+    `Overlapping rectangles ${JSON.stringify([a, b])}`
+  );
+}
+
+// Mobile uses the original 500-unit pile range, including its edge overlap.
+function checkPhoneField(field: Field) {
+  const scale = field.width / 577;
+  close(field.cardWidth, 60.5 * scale);
+  close(field.cardHeight, 84.7 * scale);
+  for (const [u, v] of [[0, 0], [0.12, 0.78], [1, 1]]) {
+    const [x, y] = fieldPoint(field, [u, v]);
+    close(x - field.left, u * 500 * scale);
+    close(y - field.top, v * 500 * scale);
+    const [a, b] = fieldPosition(field, x - field.left, y - field.top);
+    close(a, u);
+    close(b, v);
+  }
+}
+
+// The desktop field leaves the entire card diagonal on the felt.
+function checkFieldEdges(field: Field) {
+  const radius = Math.hypot(field.cardWidth, field.cardHeight) / 2;
+  const [left, top] = fieldPoint(field, [0, 0]);
+  const [right, bottom] = fieldPoint(field, [1, 1]);
+  assert.ok(left + field.cardWidth / 2 - radius >= field.left);
+  assert.ok(top + field.cardHeight / 2 - radius >= field.top);
+  assert.ok(right + field.cardWidth / 2 + radius <= field.left + field.width);
+  assert.ok(
+    bottom +
+      field.cardHeight / 2 +
+      radius +
+      12 * FIELD_STACK_CARD_GAP * field.scale <=
+      field.top + field.height
+  );
+}
+
+// The original phone board fills the width between the 12px gutters.
+// Extra space above it lets opponents use two rows without clipping a run.
+for (const playerCount of [2, 3, 4, 5, 6]) {
+  const phone = {
+    playerCount,
+    activePlayerIndex: 0,
+    focusedPlayerIndex: null,
+    isTouchDevice: true,
+    isLeftHanded: false,
+    zoom: 1,
+  };
+  const portrait = createBoardLayout({
+    ...phone,
+    viewport: { width: 390, height: 844 },
+  });
+  close(portrait.field.width, 366);
+  close(portrait.field.height, 366);
+  close(portrait.field.left, 12);
+  // Restore the original handheld card widths, regardless of player count.
+  close(portrait.hands[0].cardWidth, 50.325);
+  checkPhoneField(portrait.field);
+  assert.ok(portrait.field.top >= 140);
+  assert.ok(portrait.hands[0].top >= 515);
+  close(stackGeometry(portrait.hands[0], 9).gap, MIN_GRAB_HEIGHT);
+  for (const opponent of portrait.hands.slice(1)) {
+    assert.ok(opponent.height >= 50);
+    assert.ok(opponent.top + opponent.height < portrait.field.top);
+  }
+  if (playerCount === 4) {
+    const [, first, second, third] = portrait.hands;
+    close(first.top, second.top);
+    assert.ok(first.cardWidth >= 17);
+    assert.ok(third.top > first.top + first.height);
+    close(third.left + third.width / 2, 195);
+    for (let longestRun = 1; longestRun <= 13; longestRun++) {
+      const layout = createBoardLayout({
+        ...phone,
+        viewport: portrait.viewport,
+        longestRun,
+      });
+      const hand = layout.hands[0];
+      assert.deepEqual(layout.field, portrait.field);
+      assert.deepEqual(layout.hands.slice(1), portrait.hands.slice(1));
+      if (longestRun <= 8) close(hand.top, portrait.hands[0].top + 24);
+      const run = stackGeometry(hand, longestRun);
+      close(run.top, stackGeometry(hand, 1).top);
+      assert.ok(run.gap >= (longestRun <= 9 ? 24 : 17) - epsilon);
+      assert.ok(run.top + run.height <= 839 + epsilon);
+    }
+    // Original shared square for the same four-player deal at shorter heights.
+    for (const [width, height, size] of [
+      [390, 780, 349.98079],
+      [390, 720, 317.42444],
+      [375, 667, 288.7287],
+    ]) {
+      const { field } = createBoardLayout({
+        ...phone,
+        viewport: { width, height },
+        longestRun: 5,
+      });
+      assert.ok(Math.abs(field.width - size) < 0.01);
+      checkPhoneField(field);
+    }
+  }
+
+  for (const isLeftHanded of [false, true]) {
+    const { field, hands } = createBoardLayout({
+      ...phone,
+      viewport: { width: 844, height: 390 },
+      isLeftHanded,
+    });
+    close(field.width, field.height);
+    close(hands[0].cardWidth, 58.025);
+    checkPhoneField(field);
+    if (isLeftHanded) {
+      assert.ok(field.top >= 56, "leave space for the toolbar");
+      assert.ok(field.left > hands[0].left + hands[0].width);
+    } else {
+      close(field.left, 22);
+      close(field.top, 12);
+      close(field.height, 366);
+      assert.ok(field.left + field.width < hands[0].left);
+    }
+    for (const opponent of hands.slice(1)) {
+      assert.ok(opponent.top + opponent.height < hands[0].top);
+      assertSeparate(field, opponent);
+    }
+    assert.ok(stackGeometry(hands[0], 13).gap >= 17 - epsilon);
+  }
+
+  // A shorter screen can reduce the felt without shrinking every tap target
+  // by the same amount. Allow at most 3px of overlap between adjacent slots.
+  const short = createBoardLayout({
+    ...phone,
+    viewport: { width: 375, height: 667 },
+  });
+  assert.ok(short.field.width < 351);
+  checkPhoneField(short.field);
+  assert.ok(short.hands[0].cardWidth >= 48);
+  for (const { hands } of [portrait, short]) {
+    const { cardWidth, columns } = hands[0];
+    for (let i = 1; i < columns.length; i++) {
+      assert.ok(columns[i - 1] + cardWidth - columns[i] <= 3);
+    }
+  }
+}
+
+const screens = [
+  [320, 568],
+  [375, 667],
+  [375, 812],
+  [390, 844],
+  [414, 896],
+  [768, 1024],
+  [568, 320],
+  [667, 375],
+  [844, 390],
+  [896, 414],
+  [1024, 768],
+  [900, 520],
+  [1366, 768],
+  [1440, 900],
+  [2560, 1080],
+];
+for (const [width, height] of screens) {
+  for (const zoom of [0.5, 1, 2]) {
+    for (const playerCount of [2, 3, 4, 5, 6]) {
+      const activePlayerIndex = playerCount - 1;
+      const options = {
+        viewport: { width, height },
+        playerCount,
+        activePlayerIndex,
+        isTouchDevice: width < 900,
+        zoom,
+        focusedPlayerIndex: null,
+      };
+      const layout = createBoardLayout({ ...options, isLeftHanded: false });
+      const { field, hands } = layout;
+      const active = hands[activePlayerIndex];
+      if (layout.mode !== "standard") {
+        close(field.width, field.height);
+        assert.ok(field.left >= 12 - epsilon);
+        assert.ok(field.left + field.width <= width - 12 + epsilon);
+        assert.ok(stackGeometry(active, 13).gap >= 17 - epsilon);
+      }
+      if (layout.mode === "compact") {
+        assert.ok(field.top + field.height < active.top);
+        close(active.left + active.width / 2, field.left + field.width / 2);
+      }
+      if (layout.mode === "standard") {
+        close(field.width, field.height);
+        assert.ok(active.left + active.width < field.left);
+        assert.ok(active.top + active.height < hands[0].top);
+        const run = stackGeometry(active, 13);
+        assert.ok(run.top + run.height < hands[0].top);
+      }
+      for (let i = 0; i < hands.length; i++) {
+        const hand = hands[i];
+        assert.ok(hand.cardWidth > 0);
+        close(hand.cardHeight / hand.cardWidth, CARD_HEIGHT / CARD_WIDTH);
+        assert.ok(hand.columns[0] >= hand.left);
+        assert.ok(hand.columns[6] + hand.cardWidth <= hand.left + hand.width);
+        assert.ok(hand.pounceTop > hand.workTop);
+        assert.ok(hand.pounceTop + hand.cardHeight < hand.top + hand.height);
+        for (let length = 0; length <= 13; length++) {
+          const stack = stackGeometry(hand, length);
+          close(stack.top, hand.workTop);
+          if (i === activePlayerIndex) {
+            assert.ok(stack.top + stack.height <= height - 4);
+            const minimum = Math.min(
+              hand.cardHeight,
+              MIN_GRAB_HEIGHT,
+              hand.spread / Math.max(1, length - 1)
+            );
+            assert.ok(
+              stack.gap >= minimum,
+              "leave each covered card grabbable"
+            );
+            if (zoom === 1 && width === 1440) {
+              assert.ok(stack.gap >= 24 - epsilon);
+            }
+          } else {
+            assert.ok(stack.top + stack.height < hand.top + hand.height);
+          }
+        }
+        assertSeparate(hand, field);
+        for (const other of hands.slice(i + 1)) assertSeparate(hand, other);
+      }
+      close(field.cardHeight / field.cardWidth, CARD_HEIGHT / CARD_WIDTH);
+      const [x, y] = fieldPoint(field, [0.35, 0.83]);
+      const [u, v] = fieldPosition(field, x - field.left, y - field.top);
+      close(u, 0.35);
+      close(v, 0.83);
+      // A pile dropped beyond the edge moves back from its displayed position.
+      const origin = fieldPoint(field, [0.5, 0.5]);
+      assert.deepEqual(
+        fieldDropPosition(field, origin, { x: width, y: -height }),
+        [1, 0]
+      );
+      const edge = fieldPoint(field, [1.1, -0.1]);
+      const back = fieldDropPosition(field, edge, { x: -38, y: 38 });
+      const [backX, backY] = fieldPoint(field, back);
+      close(backX, edge[0] - 38);
+      close(backY, edge[1] + 38);
+      if (layout.mode === "standard") checkFieldEdges(field);
+      else checkPhoneField(field);
+      if (playerCount === 6 && layout.mode === "compact") {
+        const focused = createBoardLayout({
+          ...options,
+          isLeftHanded: false,
+          focusedPlayerIndex: 1,
+        });
+        assert.deepEqual(focused.fullSizePlayerIndices, [activePlayerIndex, 1]);
+        assert.equal(focused.hands[0].scale, 0);
+        assert.deepEqual(focused.hands[activePlayerIndex], active);
+        close(focused.field.width, focused.field.height);
+        assertSeparate(focused.field, focused.hands[1]);
+        checkPhoneField(focused.field);
+      }
+    }
+  }
+}

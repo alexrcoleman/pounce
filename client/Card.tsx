@@ -1,6 +1,7 @@
 import type { CardState } from "../shared/GameUtils";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { stackGeometry } from "./cardLayout";
 import CardFace from "./CardFace";
 import { useDragHandoff } from "./DragGhost";
 import useDropFeedback from "./useDropFeedback";
@@ -115,14 +116,6 @@ const CardContentMemo = observer(function CardContent({
     );
   }).get();
 
-  const fullSizePlayerIndices =
-    layout.mode !== "standard"
-      ? layout.fullSizePlayerIndices
-      : [activePlayerIndex];
-  const scaleDown =
-    location.type !== "field_stack" &&
-    !fullSizePlayerIndices.includes(card.player);
-
   const nextSource = computed(() => getSource(card, state, location)).get();
   const sourceKey = getSourceKey(nextSource);
   const source = useMemo(() => nextSource, [sourceKey]);
@@ -139,12 +132,22 @@ const CardContentMemo = observer(function CardContent({
   const geometry = getCardScreenGeometry({
     area: layoutArea,
     card,
-    isScaleDown: scaleDown,
+    stackLength: pile.length,
     layout,
     location,
-    position: [positionX, positionY],
     rotationDegrees: cardRotation,
   });
+  // Fit the rank and suit inside the exposed strip of a long run.
+  const covered =
+    location.type === "solitaire" && location.cardIndex < pile.length - 1;
+  const cornerScale =
+    covered && geometry.screenScale
+      ? Math.min(
+          1,
+          stackGeometry(layout.hands[card.player], pile.length).gap /
+            (22 * geometry.screenScale)
+        )
+      : 1;
   const zIndexBase =
     geometry.area.type === "player" &&
     layout.fullSizePlayerIndices.includes(card.player)
@@ -171,36 +174,18 @@ const CardContentMemo = observer(function CardContent({
     zIndex,
   });
 
-  const item = useMemo(
-    () =>
-      source.type === "field_stack"
-        ? {
-            index: source.index,
-            initialPosition: [
-              board.pileLocs[source.index][0],
-              board.pileLocs[source.index][1],
-            ] as [number, number],
-            initialClientPosition: [visualGeometry.x, visualGeometry.y] as [
-              number,
-              number
-            ],
-          }
-        : {
-            source,
-            card: toJS(card),
-            initialClientPosition: [visualGeometry.x, visualGeometry.y] as [
-              number,
-              number
-            ],
-          },
-    [
-      source,
-      JSON.stringify(toJS(card)),
-      getFieldStackInitialPositionKey(board, source),
-      visualGeometry.x,
-      visualGeometry.y,
-    ]
-  );
+  // Drag a shared pile from its displayed base, independent of how many
+  // cards sit above it or whether a previous move went beyond the edge.
+  const [dragX, dragY] =
+    source.type === "field_stack"
+      ? layout.piles[source.index]
+      : [visualGeometry.x, visualGeometry.y];
+  const item = useMemo(() => {
+    const initialBoardPosition: [number, number] = [dragX, dragY];
+    return source.type === "field_stack"
+      ? { index: source.index, initialBoardPosition }
+      : { source, card: toJS(card), initialBoardPosition };
+  }, [source, JSON.stringify(toJS(card)), dragX, dragY]);
   const [{ isDragging }, drag, preview] = useDrag(
     () =>
       source.type === "field_stack"
@@ -315,6 +300,7 @@ const CardContentMemo = observer(function CardContent({
         {
           zIndex: visualZIndex,
           "--c": color,
+          "--corner-scale": roundEndPresentation ? 1 : cornerScale,
           "--card-transition-delay": `${
             roundEndPresentation?.transitionDelayMs ?? 0
           }ms`,
@@ -491,17 +477,6 @@ function getSourceKey(source: SourceType): string {
     case "pounce":
       return source.type;
   }
-}
-
-function getFieldStackInitialPositionKey(
-  board: { pileLocs: [number, number, number][] },
-  source: SourceType
-): string {
-  if (source.type !== "field_stack") {
-    return "";
-  }
-
-  return board.pileLocs[source.index]?.join(":") ?? "";
 }
 
 function canDragSource(source: SourceType): boolean {

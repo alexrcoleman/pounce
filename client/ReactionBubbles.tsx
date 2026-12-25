@@ -3,25 +3,9 @@ import { useEffect } from "react";
 import { observer } from "mobx-react-lite";
 
 import type { BoardState } from "../shared/GameUtils";
-import { getPlayerLocation } from "../shared/CardLocations";
 import { getReactionOption, type PlayerReaction } from "../shared/Reactions";
-import {
-  FIELD_LEFT,
-  FIELD_SIZE,
-  FIELD_TOP,
-  type BoardLayout,
-  useBoardLayout,
-} from "./BoardLayout";
+import { type BoardLayout, useBoardLayout } from "./BoardLayout";
 import { useClientContext } from "./ClientContext";
-import {
-  ACTIVE_HAND_PLATE_HEIGHT,
-  COMPACT_ACTIVE_HAND_PLATE_HEIGHT,
-  COMPACT_ACTIVE_HAND_PLATE_TOP_OFFSET,
-  HAND_PLATE_HEIGHT,
-  HAND_PLATE_LEFT,
-  HAND_PLATE_TOP_OFFSET,
-  HAND_PLATE_WIDTH,
-} from "./HandPlatesLayer";
 import styles from "./ReactionBubbles.module.css";
 
 const REACTION_BUBBLE_DURATION_MS = 4800;
@@ -42,7 +26,6 @@ export default observer(function ReactionBubbles({
   const { state } = useClientContext();
   const board = state.board;
   const layout = useBoardLayout();
-  const activePlayerIndex = state.getActivePlayerIndex();
 
   if (!board || state.reactions.length === 0) {
     return null;
@@ -56,7 +39,6 @@ export default observer(function ReactionBubbles({
     >
       {state.reactions.map((reaction) => (
         <ReactionBubble
-          activePlayerIndex={activePlayerIndex}
           board={board}
           key={reaction.eventId}
           layout={layout}
@@ -69,13 +51,11 @@ export default observer(function ReactionBubbles({
 });
 
 function ReactionBubble({
-  activePlayerIndex,
   board,
   layout,
   presentation,
   reaction,
 }: {
-  activePlayerIndex: number;
   board: BoardState;
   layout: BoardLayout;
   presentation: ReactionBubblePresentation;
@@ -84,7 +64,6 @@ function ReactionBubble({
   const { state } = useClientContext();
   const option = getReactionOption(reaction.reactionId);
   const anchor = getBubbleAnchor({
-    activePlayerIndex,
     board,
     layout,
     presentation,
@@ -126,13 +105,11 @@ function ReactionBubble({
 }
 
 function getBubbleAnchor({
-  activePlayerIndex,
   board,
   layout,
   presentation,
   reaction,
 }: {
-  activePlayerIndex: number;
   board: BoardState;
   layout: BoardLayout;
   presentation: ReactionBubblePresentation;
@@ -144,49 +121,20 @@ function getBubbleAnchor({
   }
 
   const hash = hashString(reaction.eventId);
-  const playerArea = {
-    type: "player",
-    playerIndex: reaction.playerIndex,
-  } as const;
-  const scale = layout.getScale(playerArea);
-  if (scale <= 0.05) {
-    return null;
-  }
-
-  const [, playerTop] = getPlayerLocation(
-    reaction.playerIndex,
-    activePlayerIndex
+  const hand = layout.hands[reaction.playerIndex];
+  if (!hand?.scale) return null;
+  const { field } = layout;
+  const fieldCenter: [number, number] = [
+    field.left + field.width / 2,
+    field.top + field.height / 2,
+  ];
+  const x = clamp(
+    fieldCenter[0],
+    hand.left + 0.15 * hand.width,
+    hand.left + 0.85 * hand.width
   );
-  const isActivePlayer = reaction.playerIndex === activePlayerIndex;
-  const isTouchFullSizePlayer =
-    layout.mode !== "standard" &&
-    layout.fullSizePlayerIndices.includes(reaction.playerIndex);
-  const plateTopOffset = isTouchFullSizePlayer
-    ? COMPACT_ACTIVE_HAND_PLATE_TOP_OFFSET
-    : HAND_PLATE_TOP_OFFSET;
-  const plateHeight = isTouchFullSizePlayer
-    ? COMPACT_ACTIVE_HAND_PLATE_HEIGHT
-    : isActivePlayer
-    ? ACTIVE_HAND_PLATE_HEIGHT
-    : HAND_PLATE_HEIGHT;
-  const xNudge = (hash >>> 5) % 22;
-  const yNudge = (hash >>> 11) % 18;
-  const plateY =
-    playerTop +
-    plateTopOffset +
-    Math.min(plateHeight - 34, REACTION_PLATE_TOP_OFFSET + yNudge);
-  const fieldArea = { type: "field" } as const;
-  const fieldCenter = layout.mapPoint(
-    [FIELD_LEFT + FIELD_SIZE / 2, FIELD_TOP + FIELD_SIZE / 2],
-    fieldArea
-  );
-  const [x, y] = getNearestPlateLaunchPoint({
-    fieldCenter,
-    layout,
-    playerArea,
-    plateY,
-    xNudge,
-  });
+  const y =
+    hand.top + (REACTION_PLATE_TOP_OFFSET + ((hash >>> 11) % 18)) * hand.scale;
   const fieldTarget =
     presentation === "postgame"
       ? getPostGameScoreboardTarget({
@@ -257,35 +205,6 @@ function getPostGameScoreboardTarget({
   };
 }
 
-function getNearestPlateLaunchPoint({
-  fieldCenter,
-  layout,
-  playerArea,
-  plateY,
-  xNudge,
-}: {
-  fieldCenter: [number, number];
-  layout: BoardLayout;
-  playerArea: { type: "player"; playerIndex: number };
-  plateY: number;
-  xNudge: number;
-}) {
-  const launchXs = [
-    HAND_PLATE_LEFT + 58 + xNudge,
-    HAND_PLATE_LEFT + HAND_PLATE_WIDTH / 2 + xNudge - 11,
-    HAND_PLATE_LEFT + HAND_PLATE_WIDTH - 58 - xNudge,
-  ];
-
-  return launchXs
-    .map((launchX) => layout.mapPoint([launchX, plateY], playerArea))
-    .reduce((nearest, point) =>
-      getDistanceSquared(point, fieldCenter) <
-      getDistanceSquared(nearest, fieldCenter)
-        ? point
-        : nearest
-    );
-}
-
 function getNearestFieldEdgeTarget({
   layout,
   startX,
@@ -295,17 +214,11 @@ function getNearestFieldEdgeTarget({
   startX: number;
   startY: number;
 }) {
-  const fieldArea = { type: "field" } as const;
-  const fieldScale = layout.getScale(fieldArea);
-  const inset = REACTION_FIELD_EDGE_INSET * fieldScale;
-  const [fieldLeft, fieldTop] = layout.mapPoint(
-    [FIELD_LEFT, FIELD_TOP],
-    fieldArea
-  );
-  const [fieldRight, fieldBottom] = layout.mapPoint(
-    [FIELD_LEFT + FIELD_SIZE, FIELD_TOP + FIELD_SIZE],
-    fieldArea
-  );
+  const { field } = layout;
+  const inset = REACTION_FIELD_EDGE_INSET * field.scale;
+  const { left: fieldLeft, top: fieldTop } = field;
+  const fieldRight = fieldLeft + field.width;
+  const fieldBottom = fieldTop + field.height;
   const targetLeft = Math.min(fieldLeft, fieldRight) + inset;
   const targetRight = Math.max(fieldLeft, fieldRight) - inset;
   const targetTop = Math.min(fieldTop, fieldBottom) + inset;

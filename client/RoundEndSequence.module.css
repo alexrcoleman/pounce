@@ -51,10 +51,9 @@
   position: absolute;
   display: grid;
   justify-items: center;
-  gap: 3px;
-  min-width: 82px;
+  gap: 2px;
   color: #fffaf0;
-  transform: translate(-50%, -100%) translateY(-8px);
+  transform: translate(-50%, -50%);
   transition:
     left 360ms ease,
     top 360ms ease,
@@ -64,15 +63,15 @@
 }
 
 .tallyScore {
-  min-width: 58px;
-  padding: 3px 10px 4px;
+  min-width: 1.6em;
+  padding: 0.08em 0.26em;
   border: 2px solid var(--player-color, #ffffff);
   border-radius: 999px;
   background: rgba(31, 23, 16, 0.76);
   box-shadow:
     0 10px 24px rgba(0, 0, 0, 0.28),
     inset 0 1px 0 rgba(255, 255, 255, 0.22);
-  font-size: clamp(24px, 4.8vw, 38px);
+  font-size: var(--tally-size);
   font-weight: 900;
   line-height: 1;
   text-align: center;
@@ -89,13 +88,13 @@
 
 .tallyName {
   box-sizing: border-box;
-  max-width: 120px;
+  max-width: var(--name-width);
   overflow: hidden;
-  padding: 2px 7px;
+  padding: 1px 5px;
   border-radius: 999px;
   background: rgba(255, 250, 239, 0.84);
   color: #211a14;
-  font-size: 12px;
+  font-size: clamp(9px, calc(var(--tally-size) * 0.52), 12px);
   font-weight: 900;
   line-height: 1.15;
   text-overflow: ellipsis;
@@ -124,28 +123,12 @@
 @keyframes tallyFloatIn {
   0% {
     opacity: 0;
-    transform: translate(-50%, -100%) translateY(10px) scale(0.86);
+    transform: translate(-50%, -50%) translateY(8px) scale(0.86);
   }
 
   100% {
     opacity: 1;
-    transform: translate(-50%, -100%) translateY(-8px) scale(1);
-  }
-}
-
-@media (max-width: 520px) {
-  .tally {
-    min-width: 66px;
-  }
-
-  .tallyScore {
-    min-width: 48px;
-    padding-inline: 8px;
-  }
-
-  .tallyName {
-    max-width: 96px;
-    font-size: 11px;
+    transform: translate(-50%, -50%) scale(1);
   }
 }
 

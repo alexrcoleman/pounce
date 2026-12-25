@@ -5,9 +5,8 @@ import { CardState, CursorLocation } from "../shared/GameUtils";
 import FieldStackDragTarget from "./FieldStackDragTarget";
 import { Move } from "../shared/MoveHandler";
 import { CardDnDItem } from "./CardDnDItem";
-import { getBoardPileLocation } from "../shared/CardLocations";
 import FieldDragTarget from "./FieldDragTarget";
-import { FIELD_LEFT, FIELD_TOP, useBoardLayout } from "./BoardLayout";
+import { useBoardLayout } from "./BoardLayout";
 import { getFieldCardRotationDegrees } from "./cardGeometry";
 
 export default observer(function FieldStackDragTargets({
@@ -41,8 +40,7 @@ export default observer(function FieldStackDragTargets({
   );
   const board = state.board!;
   const layout = useBoardLayout();
-  const fieldArea = { type: "field" } as const;
-  const fieldScale = layout.getScale(fieldArea);
+  const fieldScale = layout.field.scale;
   const boardPiles = useMemo(() => {
     const indexedPiles = board.piles.map(
       (pile, index) => [pile, index] as const
@@ -72,34 +70,20 @@ export default observer(function FieldStackDragTargets({
   }, [board.piles.length, grabbedItem]);
 
   const firstOpenStack = board.piles.findIndex((pile) => pile.length === 0);
-  const [fieldLeft, fieldTop] = layout.mapPoint(
-    [FIELD_LEFT, FIELD_TOP],
-    fieldArea
-  );
   const fieldDragTarget = (
-    <div
-      style={{
-        position: "absolute",
-        left: 0,
-        top: 0,
-        transform: `translate(${fieldLeft}px, ${fieldTop}px) scale(${fieldScale})`,
-        transformOrigin: "0% 0%",
-      }}
-    >
-      <FieldDragTarget
-        onUpdateDragTarget={onUpdateDragHover}
-        onDrop={(item, position) =>
-          executeMoveCardToCenter(item, firstOpenStack, position)
-        }
-        onMoveFieldStack={(item, position) =>
-          executeMove({
-            type: "move_field_stack",
-            index: item.index,
-            position,
-          })
-        }
-      />
-    </div>
+    <FieldDragTarget
+      onUpdateDragTarget={onUpdateDragHover}
+      onDrop={(item, position) =>
+        executeMoveCardToCenter(item, firstOpenStack, position)
+      }
+      onMoveFieldStack={(item, position) =>
+        executeMove({
+          type: "move_field_stack",
+          index: item.index,
+          position,
+        })
+      }
+    />
   );
   const isDraggingAce = grabbedItem?.value === 1;
   // TODO: Handle dragging aces better
@@ -107,10 +91,7 @@ export default observer(function FieldStackDragTargets({
     <>
       {!isDraggingAce && fieldDragTarget}
       {boardPiles.map(([pile, index]) => {
-        const [left, top] = layout.mapPoint(
-          getBoardPileLocation(board, index),
-          fieldArea
-        );
+        const [left, top] = layout.piles[index];
         const topCard = pile[pile.length - 1];
         return (
           <FieldStackDragTarget
