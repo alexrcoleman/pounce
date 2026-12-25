@@ -8,7 +8,7 @@ import { useClientContext } from "./ClientContext";
 
 type Props = {
   stack: CardState[];
-  onDrop: (source: CardDnDItem, clientOffset?: DropClientOffset | null) => void;
+  onDrop: (source: CardDnDItem) => void;
   left: number;
   top: number;
   width: number;
@@ -17,14 +17,9 @@ type Props = {
   onUpdateDragTarget: (location: CursorLocation) => void;
 };
 
-const buffer = 4;
+const verticalBuffer = 4;
 
-export type DropClientOffset = {
-  x: number;
-  y: number;
-};
-
-export function canDropOnSolitaireStack(
+function canDropOnSolitaireStack(
   item: CardDnDItem,
   stack: CardState[],
   hasEmptyStack: boolean
@@ -67,8 +62,7 @@ export default observer(function StackDragTarget({
   const [{ isOver, canDrop }, drop] = useDrop(
     () => ({
       accept: "card",
-      drop: (item: CardDnDItem, monitor) =>
-        onDrop(item, monitor.getClientOffset()),
+      drop: onDrop,
       collect: (monitor) => ({
         isOver: !!monitor.isOver(),
         canDrop: !!monitor.canDrop(),
@@ -90,13 +84,13 @@ export default observer(function StackDragTarget({
     <div
       style={
         {
-          height: height + 2 * buffer,
-          width: width + 2 * buffer,
+          height: height + 2 * verticalBuffer,
+          width,
           backgroundColor: isOver && canDrop ? "rgba(255,255,0,.5)" : "",
           outline: canDrop ? "1px solid yellow" : "",
           borderRadius: 4,
           position: "absolute",
-          transform: `translate(${left - buffer}px, ${top - buffer}px)`,
+          transform: `translate(${left}px, ${top - verticalBuffer}px)`,
           zIndex: canDrop ? 100 : undefined,
         } as any
       }
