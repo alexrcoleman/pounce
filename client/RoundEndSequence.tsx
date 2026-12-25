@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactElement,
   type ReactNode,
 } from "react";
 import type { CSSProperties } from "react";
@@ -25,7 +26,11 @@ import {
   type BoardLayout,
   useBoardLayout,
 } from "./BoardLayout";
-import type { CardLocation, CardScreenGeometry } from "./cardGeometry";
+import {
+  getCardKey,
+  type CardLocation,
+  type CardScreenGeometry,
+} from "./cardGeometry";
 import { playRoundSound } from "./soundEffects";
 import useIsomorphicLayoutEffect from "./useIsomorphicLayoutEffect";
 import styles from "./RoundEndSequence.module.css";
@@ -47,7 +52,6 @@ type CardVisualGeometry = Pick<
 export type RoundEndCardPresentation = {
   faceUp?: boolean;
   geometry?: CardVisualGeometry;
-  opacity?: number;
   transitionDelayMs?: number;
   transitionDurationMs?: number;
   transitionEasing?: string;
@@ -77,6 +81,7 @@ type RoundEndTallyView = {
 };
 
 type RoundEndSequenceContextValue = {
+  cardPlans?: RoundEndPlan["cardPlans"];
   getCardPresentation: (
     input: RoundEndCardInput
   ) => RoundEndCardPresentation | null;
@@ -308,12 +313,7 @@ export const RoundEndSequenceProvider = observer(function RoundEndSequenceProvid
       const cardKey = getCardKey(card);
       const cardPlan = plan.cardPlans[cardKey];
       if (!cardPlan) {
-        return elapsedMs >= POUNCE_START_MS
-          ? {
-              opacity: 0.24,
-              transitionDurationMs: NON_CEREMONY_FADE_MS,
-            }
-          : null;
+        return null;
       }
 
       if (cardPlan.kind === "pounce") {
@@ -352,6 +352,7 @@ export const RoundEndSequenceProvider = observer(function RoundEndSequenceProvid
     };
 
     return {
+      cardPlans: shouldRunAnimation ? plan?.cardPlans : undefined,
       getCardPresentation,
       isAnimating,
       isScoreboardVisible: !shouldRunAnimation || elapsedMs >= TOTAL_SEQUENCE_MS,
@@ -408,6 +409,38 @@ export const RoundEndSequenceProvider = observer(function RoundEndSequenceProvid
 
 export function useRoundEndSequence() {
   return useContext(RoundEndSequenceContext);
+}
+
+export function RoundEndCardLayers({ cards }: { cards: ReactElement[] }) {
+  const { cardPlans, overlay } = useRoundEndSequence();
+  // Keep cards moving between piles in one keyed list during play. Group only
+  // the stationary cards before the fade so overlaps share a single opacity.
+  const [background, foreground] = useMemo(() => {
+    if (!cardPlans) return [[], cards];
+    const background: ReactElement[] = [];
+    const foreground: ReactElement[] = [];
+    for (const card of cards) {
+      const layer = cardPlans[String(card.key)] ? foreground : background;
+      layer.push(card);
+    }
+    return [background, foreground];
+  }, [cards, cardPlans]);
+
+  return (
+    <>
+      {background.length > 0 && (
+        <div
+          style={{
+            opacity: overlay && overlay.phase !== "announce" ? 0.24 : 1,
+            transition: `opacity ${NON_CEREMONY_FADE_MS}ms ease-in-out`,
+          }}
+        >
+          {background}
+        </div>
+      )}
+      {foreground}
+    </>
+  );
 }
 
 export function useRoundEndCardPresentation(
@@ -750,10 +783,6 @@ function scaleSequenceMs(durationMs: number): number {
 
 function scaleMotionMs(durationMs: number): number {
   return Math.round(durationMs / ROUND_END_MOTION_SPEED);
-}
-
-function getCardKey(card: CardState): string {
-  return `${card.player}:${card.value}_${card.suit}`;
 }
 
 function formatScore(score: number): string {
