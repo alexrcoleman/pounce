@@ -174,36 +174,18 @@ const CardContentMemo = observer(function CardContent({
     zIndex,
   });
 
-  const item = useMemo(
-    () =>
-      source.type === "field_stack"
-        ? {
-            index: source.index,
-            initialPosition: [
-              board.pileLocs[source.index][0],
-              board.pileLocs[source.index][1],
-            ] as [number, number],
-            initialClientPosition: [visualGeometry.x, visualGeometry.y] as [
-              number,
-              number
-            ],
-          }
-        : {
-            source,
-            card: toJS(card),
-            initialClientPosition: [visualGeometry.x, visualGeometry.y] as [
-              number,
-              number
-            ],
-          },
-    [
-      source,
-      JSON.stringify(toJS(card)),
-      getFieldStackInitialPositionKey(board, source),
-      visualGeometry.x,
-      visualGeometry.y,
-    ]
-  );
+  // Drag a shared pile from its displayed base, independent of how many
+  // cards sit above it or whether a previous move went beyond the edge.
+  const [dragX, dragY] =
+    source.type === "field_stack"
+      ? layout.piles[source.index]
+      : [visualGeometry.x, visualGeometry.y];
+  const item = useMemo(() => {
+    const initialBoardPosition: [number, number] = [dragX, dragY];
+    return source.type === "field_stack"
+      ? { index: source.index, initialBoardPosition }
+      : { source, card: toJS(card), initialBoardPosition };
+  }, [source, JSON.stringify(toJS(card)), dragX, dragY]);
   const [{ isDragging }, drag, preview] = useDrag(
     () =>
       source.type === "field_stack"
@@ -495,17 +477,6 @@ function getSourceKey(source: SourceType): string {
     case "pounce":
       return source.type;
   }
-}
-
-function getFieldStackInitialPositionKey(
-  board: { pileLocs: [number, number, number][] },
-  source: SourceType
-): string {
-  if (source.type !== "field_stack") {
-    return "";
-  }
-
-  return board.pileLocs[source.index]?.join(":") ?? "";
 }
 
 function canDragSource(source: SourceType): boolean {
