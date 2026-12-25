@@ -127,13 +127,7 @@ const CardContentMemo = observer(function CardContent({
   const color = board.players[card.player].color;
   const { suit, value } = card;
   const [isAnimating, setIsAnimating] = useState(false);
-  const rotationOffset = useRef(Math.random() * 2 - 1);
-  const cardRotation = getCardRotationDegrees(
-    board,
-    card,
-    location,
-    rotationOffset.current * 2
-  );
+  const cardRotation = getCardRotationDegrees(board, card, location);
 
   const geometry = getCardScreenGeometry({
     area: layoutArea,
@@ -180,36 +174,18 @@ const CardContentMemo = observer(function CardContent({
     zIndex,
   });
 
-  const item = useMemo(
-    () =>
-      source.type === "field_stack"
-        ? {
-            index: source.index,
-            initialPosition: [
-              board.pileLocs[source.index][0],
-              board.pileLocs[source.index][1],
-            ] as [number, number],
-            initialClientPosition: [visualGeometry.x, visualGeometry.y] as [
-              number,
-              number
-            ],
-          }
-        : {
-            source,
-            card: toJS(card),
-            initialClientPosition: [visualGeometry.x, visualGeometry.y] as [
-              number,
-              number
-            ],
-          },
-    [
-      source,
-      JSON.stringify(toJS(card)),
-      getFieldStackInitialPositionKey(board, source),
-      visualGeometry.x,
-      visualGeometry.y,
-    ]
-  );
+  // Drag a shared pile from its displayed base, independent of how many
+  // cards sit above it or whether a previous move went beyond the edge.
+  const [dragX, dragY] =
+    source.type === "field_stack"
+      ? layout.piles[source.index]
+      : [visualGeometry.x, visualGeometry.y];
+  const item = useMemo(() => {
+    const initialBoardPosition: [number, number] = [dragX, dragY];
+    return source.type === "field_stack"
+      ? { index: source.index, initialBoardPosition }
+      : { source, card: toJS(card), initialBoardPosition };
+  }, [source, JSON.stringify(toJS(card)), dragX, dragY]);
   const [{ isDragging }, drag, preview] = useDrag(
     () =>
       source.type === "field_stack"
@@ -281,8 +257,7 @@ const CardContentMemo = observer(function CardContent({
   const carriedByOpponent =
     isRemoteCursorDragged && !isAnimatingRoundEnd && !roundEndPresentation;
   const visualOpacity =
-    roundEndPresentation?.opacity ??
-    (carriedByOpponent ? 0 : isDragging ? 0.25 : 1);
+    carriedByOpponent ? 0 : isDragging && !isAnimatingRoundEnd ? 0.25 : 1;
   useEffect(() => {
     // React DnD clears the preview connection when the source handler changes,
     // which happens when a card becomes a draggable center field stack.
@@ -502,17 +477,6 @@ function getSourceKey(source: SourceType): string {
     case "pounce":
       return source.type;
   }
-}
-
-function getFieldStackInitialPositionKey(
-  board: { pileLocs: [number, number, number][] },
-  source: SourceType
-): string {
-  if (source.type !== "field_stack") {
-    return "";
-  }
-
-  return board.pileLocs[source.index]?.join(":") ?? "";
 }
 
 function canDragSource(source: SourceType): boolean {

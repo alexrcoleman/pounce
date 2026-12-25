@@ -17,6 +17,7 @@ import {
 } from "../shared/CardLocations";
 import {
   MIN_GRAB_HEIGHT,
+  fieldDropPosition,
   fieldPoint,
   fieldPosition,
   stackGeometry,
@@ -352,6 +353,17 @@ for (const [width, height] of screens) {
       const [u, v] = fieldPosition(field, x - field.left, y - field.top);
       close(u, 0.35);
       close(v, 0.83);
+      // A pile dropped beyond the edge moves back from its displayed position.
+      const origin = fieldPoint(field, [0.5, 0.5]);
+      assert.deepEqual(
+        fieldDropPosition(field, origin, { x: width, y: -height }),
+        [1, 0]
+      );
+      const edge = fieldPoint(field, [1.1, -0.1]);
+      const back = fieldDropPosition(field, edge, { x: -38, y: 38 });
+      const [backX, backY] = fieldPoint(field, back);
+      close(backX, edge[0] - 38);
+      close(backY, edge[1] + 38);
       if (layout.mode === "standard") checkFieldEdges(field);
       else checkPhoneField(field);
       if (playerCount === 6 && layout.mode === "compact") {

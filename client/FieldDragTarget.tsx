@@ -4,12 +4,10 @@ import {
   FieldStackDnDItem,
   isMultiCardSolitaireDrag,
 } from "./CardDnDItem";
-import { MutableRefObject, useRef } from "react";
-import type { XYCoord } from "react-dnd";
-
+import { useRef } from "react";
 import { useDrop } from "react-dnd";
 import { useBoardLayout } from "./BoardLayout";
-import { fieldPosition, type Field } from "./cardLayout";
+import { fieldDropPosition } from "./cardLayout";
 import type { CursorLocation } from "../shared/GameUtils";
 import styles from "./Board.module.css";
 
@@ -30,30 +28,16 @@ export default observer(function FieldDragTarget({
   onUpdateDragTarget,
 }: Props) {
   const { field } = useBoardLayout();
-  const ref = useRef<HTMLDivElement>(null);
   const lastUpdateRef = useRef({ key: "", time: 0 });
   const [{ isOver, canDrop }, drop] = useDrop(
     () => ({
       accept: ["card", "field_stack"],
       drop: (item: CardDnDItem | FieldStackDnDItem, monitor) => {
-        const loc = monitor.getClientOffset();
-        let position: [number, number] = [0.5, 0.5];
-        if (ref.current && loc) {
-          position =
-            "card" in item
-              ? getCardDropPosition(
-                  field,
-                  ref.current,
-                  item,
-                  monitor.getDifferenceFromInitialOffset(),
-                  monitor.getSourceClientOffset() ?? loc
-                )
-              : getStackDropPosition(
-                  field,
-                  item,
-                  monitor.getDifferenceFromInitialOffset()
-                );
-        }
+        const position = fieldDropPosition(
+          field,
+          item.initialBoardPosition,
+          monitor.getDifferenceFromInitialOffset()
+        );
         if ("card" in item) {
           onDrop(item, position);
         } else {
@@ -76,18 +60,11 @@ export default observer(function FieldDragTarget({
           return;
         }
 
-        const loc = monitor.getClientOffset();
-        if (!ref.current || !loc) {
-          return;
-        }
-
         const position = quantizeFieldCursorPosition(
-          getCardDropPosition(
+          fieldDropPosition(
             field,
-            ref.current,
-            item,
-            monitor.getDifferenceFromInitialOffset(),
-            monitor.getSourceClientOffset() ?? loc
+            item.initialBoardPosition,
+            monitor.getDifferenceFromInitialOffset()
           )
         );
         const key = position.join(":");
@@ -123,51 +100,10 @@ export default observer(function FieldDragTarget({
         width: field.width,
         height: field.height,
       }}
-      ref={(item) => {
-        drop(item);
-        (ref as MutableRefObject<HTMLDivElement | null>).current = item;
-      }}
+      ref={drop}
     />
   );
 });
-
-function getCardDropPosition(
-  field: Field,
-  element: HTMLDivElement,
-  item: CardDnDItem,
-  dragDelta: XYCoord | null,
-  fallbackLoc: XYCoord
-): [number, number] {
-  // The card origin and field are both relative to the board. Keep the
-  // original grab offset, including when the page has safe-area padding.
-  if (dragDelta) {
-    const [x, y] = item.initialClientPosition;
-    return fieldPosition(
-      field,
-      x + dragDelta.x - field.left,
-      y + dragDelta.y - field.top
-    );
-  }
-  const rect = element.getBoundingClientRect();
-  return fieldPosition(
-    field,
-    fallbackLoc.x - rect.left,
-    fallbackLoc.y - rect.top
-  );
-}
-
-function getStackDropPosition(
-  field: Field,
-  item: FieldStackDnDItem,
-  dragDelta: XYCoord | null
-): [number, number] {
-  if (!dragDelta) return item.initialPosition;
-  const [x, y] = item.initialPosition;
-  return [
-    field.rangeX ? x + dragDelta.x / field.rangeX : x,
-    field.rangeY ? y + dragDelta.y / field.rangeY : y,
-  ];
-}
 
 function quantizeFieldCursorPosition(
   position: [number, number]

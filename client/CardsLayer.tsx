@@ -5,6 +5,7 @@ import { useCallback } from "react";
 import { Move } from "../shared/MoveHandler";
 import { CardState } from "../shared/GameUtils";
 import { useClientContext } from "./ClientContext";
+import { RoundEndCardLayers } from "./RoundEndSequence";
 
 export default observer(function CardsLayer({
   canInteract,
@@ -169,7 +170,7 @@ export default observer(function CardsLayer({
   // Sort by key to keep them stable
   cards.sort((a, b) => ((a.key ?? "") < (b.key ?? "") ? -1 : 1));
 
-  return <>{cards}</>;
+  return <RoundEndCardLayers cards={cards} />;
 });
 
 const memo: Record<string, unknown> = {};

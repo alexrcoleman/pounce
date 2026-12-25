@@ -234,3 +234,17 @@ export function fieldPosition(field: Field, x: number, y: number): Point {
     field.rangeY ? unit((y - field.insetY) / field.rangeY) : 0.5,
   ];
 }
+
+// The drag origin and felt are both relative to the board, including on
+// phones where safe-area padding shifts the board inside the viewport.
+export function fieldDropPosition(
+  field: Field,
+  [x, y]: Point,
+  delta: { x: number; y: number } | null
+): Point {
+  return fieldPosition(
+    field,
+    x - field.left + (delta?.x ?? 0),
+    y - field.top + (delta?.y ?? 0)
+  );
+}
