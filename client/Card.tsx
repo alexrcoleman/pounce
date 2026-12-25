@@ -134,13 +134,7 @@ const CardContentMemo = observer(function CardContent({
   const color = board.players[card.player].color;
   const { suit, value } = card;
   const [isAnimating, setIsAnimating] = useState(false);
-  const rotationOffset = useRef(Math.random() * 2 - 1);
-  const cardRotation = getCardRotationDegrees(
-    board,
-    card,
-    location,
-    rotationOffset.current * 2
-  );
+  const cardRotation = getCardRotationDegrees(board, card, location);
 
   const geometry = getCardScreenGeometry({
     area: layoutArea,
@@ -278,8 +272,7 @@ const CardContentMemo = observer(function CardContent({
   const carriedByOpponent =
     isRemoteCursorDragged && !isAnimatingRoundEnd && !roundEndPresentation;
   const visualOpacity =
-    roundEndPresentation?.opacity ??
-    (carriedByOpponent ? 0 : isDragging ? 0.25 : 1);
+    carriedByOpponent ? 0 : isDragging && !isAnimatingRoundEnd ? 0.25 : 1;
   useEffect(() => {
     // React DnD clears the preview connection when the source handler changes,
     // which happens when a card becomes a draggable center field stack.

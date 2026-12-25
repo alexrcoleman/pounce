@@ -323,12 +323,10 @@ function takeStoryCenterCard(player: {
   stacks: [CardState[], CardState[], CardState[], CardState[]];
 }): CardState | undefined {
   for (const stack of player.stacks) {
-    const card = stack.pop();
-    if (card) {
-      return card;
-    }
+    // Leave overlapping cards visible during the round-end fade.
+    if (stack.length > 3) return stack.pop();
   }
-  return player.flippedDeck.pop() ?? player.deck.pop();
+  return player.deck.pop() ?? player.flippedDeck.pop();
 }
 
 function createStoryRoundAnalysis(
