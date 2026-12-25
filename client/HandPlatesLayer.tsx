@@ -33,6 +33,7 @@ export default observer(function HandPlatesLayer({
         return (
           <div
             key={player.socketId ?? i}
+            data-local-hand={local}
             className={
               local ? styles.active : rail ? styles.row : styles.opponent
             }

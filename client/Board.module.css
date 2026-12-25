@@ -32,6 +32,15 @@
   transition: none !important;
 }
 
+/* Follow the cards as a long run changes the space available for the felt. */
+@media (prefers-reduced-motion: no-preference) {
+  .root[data-animate-resize="true"] :is(.pileSection, [data-local-hand="true"]) {
+    transition-property: transform, left, top, width, height;
+    transition-duration: 500ms;
+    transition-timing-function: ease-in-out;
+  }
+}
+
 .pileSection {
   display: flex;
   align-items: center;
