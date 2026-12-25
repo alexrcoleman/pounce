@@ -58,10 +58,11 @@ export function createBoardLayout({
   longestRun = 13,
 }: LayoutOptions) {
   const { width, height } = viewport;
+  // Keep the hand beside the field until a full run fits below it.
   const mode: BoardLayoutMode =
     height >= width || width < 560
       ? "compact"
-      : isTouchDevice || height < 520 || width < 900
+      : isTouchDevice || height < 640 || width < 900
         ? "touchLandscape"
         : "standard";
   const active = activePlayerIndex;

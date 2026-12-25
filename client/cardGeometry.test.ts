@@ -268,6 +268,8 @@ const screens = [
   [896, 414],
   [1024, 768],
   [900, 520],
+  [1024, 560],
+  [900, 640],
   [1366, 768],
   [1440, 900],
   [2560, 1080],
@@ -287,11 +289,11 @@ for (const [width, height] of screens) {
       const layout = createBoardLayout({ ...options, isLeftHanded: false });
       const { field, hands } = layout;
       const active = hands[activePlayerIndex];
+      assert.ok(stackGeometry(active, 13).gap >= 17 - epsilon);
       if (layout.mode !== "standard") {
         close(field.width, field.height);
         assert.ok(field.left >= 12 - epsilon);
         assert.ok(field.left + field.width <= width - 12 + epsilon);
-        assert.ok(stackGeometry(active, 13).gap >= 17 - epsilon);
       }
       if (layout.mode !== "touchLandscape") {
         assert.ok(field.top + field.height < active.top);
