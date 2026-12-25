@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import type { CSSProperties } from "react";
+import { observer } from "mobx-react-lite";
 
 import type { BoardState, CardState, PlayerState } from "../shared/GameUtils";
 import {
@@ -118,7 +119,6 @@ type CardPlan = {
 type RoundEndPlan = {
   cardPlans: Record<string, CardPlan>;
   playerPlans: PlayerTallyPlan[];
-  pouncerName: string;
   roundKey: string;
 };
 
@@ -166,7 +166,7 @@ const defaultContext: RoundEndSequenceContextValue = {
 const RoundEndSequenceContext =
   createContext<RoundEndSequenceContextValue>(defaultContext);
 
-export function RoundEndSequenceProvider({
+export const RoundEndSequenceProvider = observer(function RoundEndSequenceProvider({
   board,
   children,
   mode = "auto",
@@ -177,6 +177,11 @@ export function RoundEndSequenceProvider({
 }) {
   const layout = useBoardLayout();
   const roundKey = getRoundKey(board);
+  const isPouncePending = board.pendingPounce != null && mode !== "skip";
+  const pouncerIndex = board.pendingPounce?.playerIndex ?? board.pouncer;
+  const pouncerName =
+    pouncerIndex != null ? board.players[pouncerIndex]?.name : null;
+  const announcementStartedAtRef = useRef<number | null>(null);
   const prefersReducedMotion = usePrefersReducedMotion();
   const previousBoardWasActiveRef = useRef(board.isActive);
   const [sequence, setSequence] = useState<RoundEndSequenceState | null>(() => {
@@ -197,10 +202,22 @@ export function RoundEndSequenceProvider({
     previousBoardWasActiveRef.current = board.isActive;
 
     if (roundKey == null) {
+      announcementStartedAtRef.current = isPouncePending
+        ? getAnimationNow()
+        : null;
       setSequence(null);
       return;
     }
 
+    // Count the live announcement toward the ceremony, but never skip
+    // card movement if the scored board arrives late.
+    const scoredAt = getAnimationNow();
+    const startedAt = Math.max(
+      announcementStartedAtRef.current ?? scoredAt,
+      scoredAt - ANNOUNCE_MS
+    );
+    announcementStartedAtRef.current = null;
+    setNow(scoredAt);
     setSequence((current) => {
       if (current?.roundKey === roundKey) {
         return current;
@@ -212,10 +229,10 @@ export function RoundEndSequenceProvider({
           mode,
           previousBoardWasActive
         ),
-        startedAt: getAnimationNow(),
+        startedAt,
       };
     });
-  }, [board.isActive, mode, roundKey]);
+  }, [board.isActive, isPouncePending, mode, roundKey]);
 
   const shouldStartSequence =
     roundKey != null && sequence?.roundKey !== roundKey;
@@ -339,17 +356,24 @@ export function RoundEndSequenceProvider({
       isAnimating,
       isScoreboardVisible: !shouldRunAnimation || elapsedMs >= TOTAL_SEQUENCE_MS,
       overlay:
-        isAnimating && plan != null
+        isPouncePending || isAnimating
           ? {
               phase: getPhase(elapsedMs),
-              pouncerName: plan.pouncerName,
-              tallies: getTallyViews(plan, elapsedMs),
+              pouncerName: pouncerName ?? "Player",
+              tallies: plan ? getTallyViews(plan, elapsedMs) : [],
             }
           : null,
       wasScoreboardDelayed:
         shouldRunAnimation && elapsedMs >= TOTAL_SEQUENCE_MS,
     };
-  }, [elapsedMs, isAnimating, plan, shouldRunAnimation]);
+  }, [
+    elapsedMs,
+    isAnimating,
+    isPouncePending,
+    plan,
+    pouncerName,
+    shouldRunAnimation,
+  ]);
 
   const isGathering =
     value.overlay?.phase === "gatherCenter" &&
@@ -380,7 +404,7 @@ export function RoundEndSequenceProvider({
       {children}
     </RoundEndSequenceContext.Provider>
   );
-}
+});
 
 export function useRoundEndSequence() {
   return useContext(RoundEndSequenceContext);
@@ -518,12 +542,9 @@ function createRoundEndPlan({
     });
   });
 
-  const pouncer =
-    board.pouncer != null ? board.players[board.pouncer] : undefined;
   return {
     cardPlans,
     playerPlans,
-    pouncerName: pouncer?.name ?? "Player",
     roundKey,
   };
 }
