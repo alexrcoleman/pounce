@@ -202,13 +202,13 @@ export function getFieldCardRotationDegrees(
 export function getCardRotationDegrees(
   board: BoardState,
   card: CardState,
-  location: CardLocation,
-  handJitterDegrees = 0
+  location: CardLocation
 ) {
   if (location.type === "field_stack") {
     return getFieldCardRotationDegrees(board, card, location.stackIndex);
   }
-  return handJitterDegrees;
+  // Keep the same angle when a card enters the shared round-end layer.
+  return getCardJitter(card) * 2;
 }
 
 export function getCardScreenGeometry({
